@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\build\RimWorldReferences.props" />
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <RootNamespace>RimExodusBorderless</RootNamespace>
+    <AssemblyName>RimExodusBorderless</AssemblyName>
+    <LangVersion>preview</LangVersion>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Configurations>Debug;Release</Configurations>
+    <Platforms>AnyCPU</Platforms>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <OutputPath>..\$(RimWorldVersion)\Assemblies\</OutputPath>
+    <DebugType>full</DebugType>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>none</DebugType>
+    <OutputPath>..\$(RimWorldVersion)\Assemblies\</OutputPath>
+    <Optimize>True</Optimize>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 运行期由 RimExodus 主包提供；这里只做编译引用，绝不随包分发。
+         默认引用同级仓库的构建产物；要对照工坊正式版编译时用
+         -p:RimExodusReferenceDir=<工坊 mod 目录>（例如 3790423611），确认公开 API 没漂移。 -->
+    <Reference Include="RimExodus">
+      <HintPath>$(RimExodusReferenceDir)\RimExodus.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="RequireRimExodus" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(RimExodusReferenceDir)\RimExodus.dll')"
+           Text="RimExodus reference missing: $(RimExodusReferenceDir)\RimExodus.dll" />
+  </Target>
+</Project>

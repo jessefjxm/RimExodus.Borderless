@@ -1,0 +1,86 @@
+using System.Collections.Generic;
+using RimExodus;
+using RimWorld;
+using RimWorld.Planet;
+using Verse;
+
+namespace RimExodusBorderless
+{
+    /// <summary>
+    /// 当前地图"没人了"时的一次性焦点回退（2026-11-30 用户实测）。
+    ///
+    /// 场景：玩家看着一张**不是家园**的图，图上最后一个玩家 pawn 死掉。本包与主 mod 都按
+    /// "没有玩家 pawn"处理它（见 <see cref="BorderlessAutoNeighborLoader.IsEffectiveMap"/> 的口径），
+    /// 但镜头还停在那里——周围邻图随后会被休眠/清理，玩家看到的就是"整片地图失效、四周变黑"。
+    ///
+    /// 处理：只在**状态变化的那一刻**动一次（每张图只处理一次，玩家手动切回去不再被拽走），
+    /// 把 `CurrentMap` 切到世界图里最近的"有效地图"（有玩家 pawn 或家园），走原版切图路径，
+    /// 镜头随原版语义恢复。没有有效地图（全员死光且无家园）时什么也不做。
+    /// </summary>
+    internal static class CameraFocusFallback
+    {
+        /// <summary>已经处理过的地图（uniqueID）：仅防重复触发，不做持久化。</summary>
+        private static readonly HashSet<int> handled = new HashSet<int>();
+        private static readonly List<PlanetTile> tileBuffer = new List<PlanetTile>();
+
+        internal static void Tick()
+        {
+            if (BorderlessMod.Settings != null && !BorderlessMod.Settings.focusSwitchCamera) return;
+            if (Current.Game == null || Find.World == null) return;
+            var current = Find.CurrentMap;
+            if (current == null || current.Disposed) return;
+
+            if (BorderlessAutoNeighborLoader.IsEffectiveMap(current))
+            {
+                handled.Remove(current.uniqueID); // 又重新有效（pawn 回来了）：允许下次再触发
+                return;
+            }
+            if (!handled.Add(current.uniqueID)) return;   // 这张图已经处理过了
+
+            var target = FindNearestEffective(current);
+            if (target == null || target == current) return;
+
+            Log.Message("[RimExodus.Borderless] focus fallback: map " + current.uniqueID
+                + " has no player pawn and is not a home; switching to map " + target.uniqueID);
+            try { Current.Game.CurrentMap = target; }
+            catch (System.Exception ex)
+            {
+                Log.ErrorOnce("[RimExodus.Borderless] focus fallback switch failed: " + ex, 0x0B0D7A01);
+            }
+        }
+
+        /// <summary>先找当前图的世界邻居（最近），再退化为全区扫描。</summary>
+        private static Map FindNearestEffective(Map current)
+        {
+            try
+            {
+                tileBuffer.Clear();
+                Find.WorldGrid.GetTileNeighbors(current.Tile, tileBuffer);
+                for (var i = 0; i < tileBuffer.Count; i++)
+                {
+                    var t = tileBuffer[i];
+                    if (!t.Valid) continue;
+                    var m = Find.World.worldObjects.MapParentAt(t)?.Map;
+                    if (m != null && !m.Disposed && m != current && BorderlessAutoNeighborLoader.IsEffectiveMap(m))
+                        return m;
+                }
+            }
+            catch { }
+
+            Map best = null;
+            var bestScore = int.MaxValue;
+            var maps = Find.Maps;
+            for (var i = 0; i < maps.Count; i++)
+            {
+                var m = maps[i];
+                if (m == null || m.Disposed || m.IsPocketMap || m == current) continue;
+                if (!BorderlessAutoNeighborLoader.IsEffectiveMap(m)) continue;
+                var score = SeamlessTileGraph.AreNeighbors(current, m) ? 0 : 1;
+                if (score >= bestScore) continue;
+                bestScore = score;
+                best = m;
+            }
+            return best;
+        }
+    }
+}

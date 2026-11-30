@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+
+  <RimExodusBorderless_SettingsHoldPawnLabel>走到边境线不会自动组成远行队</RimExodusBorderless_SettingsHoldPawnLabel>
+  <RimExodusBorderless_SettingsHoldPawnTip>开启后（默认），玩家单位走到地图边境线时不再被原版"走出地图 = 组/进远行队"的规则踢到大地图，而是停在原地：对端地图还没生成时会顺手把它排进后台生成队列，生成好后正常跨缝走/跨图下令过去即可。\n\n只拦截"走出地图离场"这一条：任务传送门、运输舱、被俘等其它离场路径不受影响；不负责自动续走（跨缝行走由 RimExodus 自己接管）。默认：开。</RimExodusBorderless_SettingsHoldPawnTip>
+  <RimExodusBorderless_SettingsNote>常开的还有：自动生成周边地图、地图栏隐藏无人图、连续摄像头。</RimExodusBorderless_SettingsNote>
+
+  <RimExodusBorderless_SeamlessTileMapLabel>无缝地块</RimExodusBorderless_SeamlessTileMapLabel>
+
+  <RimExodusBorderless_SettingsRepairMidFrameLabel>修复帧中切图的邻图黑帧（过缝"半闪"）</RimExodusBorderless_SettingsRepairMidFrameLabel>
+  <RimExodusBorderless_SettingsRepairMidFrameTip>RimExodus 每帧只在帧首收集一次"邻图渲染计划"。pawn 过缝、首次到图自动聚焦、跨图选中这类切图发生在帧中间，会让这一帧的计划整批作废：新图之外的画面（也就是你刚离开那张图的方向）黑一帧，就是偶发的"过缝半闪"。\n\n开启后（默认），本包会在这一帧第一次绘制前补收集一次计划，画面当帧就恢复；关掉可用来复现对比。默认：开。</RimExodusBorderless_SettingsRepairMidFrameTip>
+  <RimExodusBorderless_SettingsFocusSwitchCameraLabel>切焦点后镜头自动跟到新图（防露黑）</RimExodusBorderless_SettingsFocusSwitchCameraLabel>
+  <RimExodusBorderless_SettingsFocusSwitchCameraTip>渲染只画"当前图 + 它的一圈直接邻图"。当镜头停在地图 A 的边界、再从顶部 UI 把焦点切到地图 B 时，围着 A 的那圈图不再被画，而镜头没动，于是边缘露出黑底。\n\n开启后（默认），切图后会检查"当前视野是否仍被会画的图盖住"：盖住就什么都不做（保留 RimExodus 跨图选中不甩镜头的手感），盖不住才把镜头移到新图的记忆位置（同一张图上次离开时的位置，与原版切图一致）。默认：开。</RimExodusBorderless_SettingsFocusSwitchCameraTip>
+
+  <RimExodusBorderless_SettingsKeepRingLabel>过缝时保持当前图的邻图不睡觉（防瞬间黑边）</RimExodusBorderless_SettingsKeepRingLabel>
+  <RimExodusBorderless_SettingsKeepRingTip>渲染只画"当前图 + 它的直接邻图"。主 mod 是按"玩家单位离得多远"决定地图休眠的，不看当前图是谁：pawn 一步跨出当前图、镜头还留在原图边界时，原图另外几个邻图会当场变成"距离 2"而休眠——它们在接缝两端填的像素这一帧就黑了，看起来就是"pawn 离开那张图的瞬间一闪"。
+
+开启后（默认），只要一张图还在当前图这一圈里被画，就拒绝它休眠，改为按你的降频设置把它冻结（模拟照样省 CPU，画面不丢）；等镜头挪开、它不再是当前图的邻图，下一次扫描会正常休眠。默认：开。</RimExodusBorderless_SettingsKeepRingTip>
+
+  <RimExodusBorderless_SettingsNormalizeOffsetsLabel>规范化邻居偏移（修正两侧差 1 格）</RimExodusBorderless_SettingsNormalizeOffsetsLabel>
+  <RimExodusBorderless_SettingsNormalizeOffsetsTip>主 mod 计算"邻居地图相对本图的位置"时按方向各自取整，同一张图从两侧看会差 1 格（A→B 与 B→A 不是严格相反）。开启后本包会记住每一对地图第一次观察到的平移量，反方向一律取相反数，保证从哪边看都一致。\n\n这是接管主 mod 行为，所以默认关闭；开启后已画出来的接缝对齐可能有 1 格的可见变化，建议新档开启。默认：关。</RimExodusBorderless_SettingsNormalizeOffsetsTip>
+
+  <RimExodusBorderless_SettingsAutoLoadRingLabel>自动加载环数（当前 {0} 环；0=不预生成，1=只补一圈）</RimExodusBorderless_SettingsAutoLoadRingLabel>
+  <RimExodusBorderless_SettingsCoverageLabel>自动收缩视野，避免角落黑底</RimExodusBorderless_SettingsCoverageLabel>
+  <RimExodusBorderless_SettingsCoverageTip>镜头视野的四角超出"当前图 + 已加载邻图"时，先尝试把镜头挪回已画区域；挪不动就把缩放收小到刚好盖住（最多收 40%）。高分辨率/超宽屏在地图六边形斜角处容易看到黑角，就是这个开关处理的。</RimExodusBorderless_SettingsCoverageTip>
+  <RimExodusBorderless_SettingsKeepHomeRingLabel>家园一圈保活（唯一 pawn 死亡时也不卸载邻图）</RimExodusBorderless_SettingsKeepHomeRingLabel>
+  <RimExodusBorderless_SettingsKeepHomeRingTip>主 mod 按"图上有没有玩家 pawn"决定休眠/删除。唯一的 pawn 死后它会把家园周围那圈遮虚空的地块图删掉，玩家眼前立刻变黑。开启后，与家园/当前地图相邻的地块图不参与滚动删除（仍会休眠，回来时秒恢复）。</RimExodusBorderless_SettingsKeepHomeRingTip>
+</LanguageData>

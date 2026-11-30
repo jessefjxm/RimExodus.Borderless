@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModMetaData>
+  <name>RimExodus Borderless — 无边世界</name>
+  <author>Lenovo</author>
+  <packageId>RimExodus.Borderless</packageId>
+  <description>RimExodus（Seamless World）的配套扩展包：不改动主 mod 的任何文件，只用它的公开接口 + Harmony 补丁。
+
+【新增的能力（本体没有）】
+· 自动补周边地图——每张"有效地图"（有玩家单位或玩家家园）周围 0–5 圈（默认 1 圈）的空白地块在后台分帧生成好，不用等 pawn 走到边界。派系基地/任务地点/营地一律跳过，不生成也不唤醒。
+· 连续摄像头——镜头不再被夹在当前地图 250×250 内，可在"当前图 + 已加载邻图"的并集里连续平移。
+· 地图栏隐藏无人图——顶部殖民者栏里"非家园、无玩家单位、非当前图"的分组框隐藏，避免点进遮虚空的无人邻图。
+· 接缝扣留——走到边境线不再被踢进远行队，停在接缝上（可关）。
+· 视野覆盖守卫——视野四角超出已渲染地图时，先把镜头挪回去，挪不动再把缩放收到刚好覆盖（最多 40%）。
+
+【修复主 mod 的帧级渲染缺陷】
+· 过缝"半闪"：合成在帧前半按旧图坐标系建好，tick 内切图后旧图当帧不画自己 → 把绘制门控换成"本帧合成宿主"。
+· 整屏黑一帧（坐标系错位）：切图立刻把镜头改写到新图坐标系，而这一帧的画面还是旧图坐标系（差约 200 格）→ 这一帧把镜头锁回旧坐标系，下一帧再恢复。
+· native 后端整帧不渲染：帧内切图让渲染计划整体作废 → 帧内补收集一次。
+· 休眠翻转那一帧缺图：靠近边界提前唤醒对端图的邻圈 + 帧中休眠延迟到帧末。
+· 唯一 pawn 死亡后家园一圈被滚动删除 → 家园/当前图相邻的地块图不参与滚动删除。
+· 当前图没玩家单位时，一次性把焦点回到最近的活人地图。
+
+【设置】接缝扣留 / 帧中切图修复 / 焦点切换镜头跟随 / 可见邻图不休眠 / 自动加载环数(0–5) / 视野覆盖守卫 / 家园一圈保活 / 规范化邻居偏移，除最后一项外默认全开，均可单独关闭做 A/B。
+
+需要同时启用 RimExodus Framework 与 RimExodus — Seamless World（1.6 / 1.7）。
+
+An add-on pack for RimExodus (Seamless World). It does not modify the base mod; it only uses its public API plus Harmony patches.
+
+ADDS: background generation of the surrounding ring of blank tile maps (0-5 rings, default 1); a continuous camera across map borders; hiding unmanned map groups in the colonist bar; holding pawns at map seams instead of sending them to the world map (toggleable); a view-coverage guard that nudges the camera or trims zoom so the corners of the view stay over drawn terrain.
+
+FIXES frame-level rendering defects in the base mod: the half-black flash when a pawn leaves a map; a full-black frame on mid-frame map switches (the camera was already rebased to the new map's coordinate space while the frame's geometry was still in the old one); missing render plans and missing maps on dormancy flips; and the rolling deletion of the ring around the player home when the last pawn dies.
+
+Requires RimExodus Framework and RimExodus — Seamless World (1.6 / 1.7).</description>
+  <modVersion>1.0.0</modVersion>
+  <supportedVersions>
+    <li>1.6</li>
+    <li>1.7</li>
+  </supportedVersions>
+  <modDependencies>
+    <li>
+      <packageId>brrainz.harmony</packageId>
+      <displayName>Harmony</displayName>
+    </li>
+    <li>
+      <packageId>RimExodus.Framework</packageId>
+      <displayName>RimExodus Framework</displayName>
+    </li>
+    <li>
+      <packageId>RimExodus.SeamlessWorld</packageId>
+      <displayName>RimExodus — Seamless World</displayName>
+    </li>
+  </modDependencies>
+  <loadAfter>
+    <li>brrainz.harmony</li>
+    <li>RimExodus.Framework</li>
+    <li>RimExodus.SeamlessWorld</li>
+  </loadAfter>
+</ModMetaData>
