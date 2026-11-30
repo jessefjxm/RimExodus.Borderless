@@ -9,6 +9,10 @@ RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExod
 
 支持 1.6 / 1.7。构建标记：`build=switchrepair-v12`（见 `Player.log` 里 `[RimExodus.Borderless] build=` 一行）。
 
+- **源码仓库**：<https://github.com/jessefjxm/RimExodus.Borderless>
+- **Steam 创意工坊**：<https://steamcommunity.com/sharedfiles/filedetails/?id=3848488538>
+- **许可证**：MIT（见 [LICENSE](LICENSE)）
+
 ---
 
 ## 一分钟看懂
@@ -246,3 +250,10 @@ If you maintain RimExodus and want to fold a fix into the core mod, see section 
 suggested integration point for each change and the invariants that were learned the hard way
 (frame phases: UIRootUpdate → UpdatePlay prefix → tick → MapUpdate → capture; camera writes need
 rootPos + ApplyPositionToGameObject + view-rect invalidation; dormancy changes must not land mid-frame).
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE). You may copy, modify and redistribute this code
+(including folding the fixes into RimExodus itself); keep the copyright notice.

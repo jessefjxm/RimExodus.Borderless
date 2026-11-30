@@ -23,6 +23,7 @@
 【设置】接缝扣留 / 帧中切图修复 / 焦点切换镜头跟随 / 可见邻图不休眠 / 自动加载环数(0–5) / 视野覆盖守卫 / 家园一圈保活 / 规范化邻居偏移，除最后一项外默认全开，均可单独关闭做 A/B。
 
 需要同时启用 RimExodus Framework 与 RimExodus — Seamless World（1.6 / 1.7）。
+许可证：MIT。源码仓库：https://github.com/jessefjxm/RimExodus.Borderless
 
 An add-on pack for RimExodus (Seamless World). It does not modify the base mod; it only uses its public API plus Harmony patches.
 
@@ -30,7 +31,8 @@ ADDS: background generation of the surrounding ring of blank tile maps (0-5 ring
 
 FIXES frame-level rendering defects in the base mod: the half-black flash when a pawn leaves a map; a full-black frame on mid-frame map switches (the camera was already rebased to the new map's coordinate space while the frame's geometry was still in the old one); missing render plans and missing maps on dormancy flips; and the rolling deletion of the ring around the player home when the last pawn dies.
 
-Requires RimExodus Framework and RimExodus — Seamless World (1.6 / 1.7).</description>
+Requires RimExodus Framework and RimExodus — Seamless World (1.6 / 1.7).
+License: MIT. Source: https://github.com/jessefjxm/RimExodus.Borderless</description>
   <modVersion>1.0.0</modVersion>
   <supportedVersions>
     <li>1.6</li>
