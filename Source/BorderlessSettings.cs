@@ -75,6 +75,15 @@ namespace RimExodusBorderless
         /// </summary>
         public bool blockCrossMapMeleeFallback = true;
 
+        /// <summary>
+        /// 跳过无缝图上的特殊树生成（2026-11-30，默认开）。RimExodus 增量生成无缝图时会把
+        /// <c>Verse.MapGenerator.PlayerStartSpot</c> 置为 Invalid；原版 <c>GenStep_SpecialTrees</c> 仍会为每个
+        /// 候选格读它，触发 <c>Accessing player start spot before setting it.</c>（新殖民地 1210 条）。
+        /// 开启后只在"无缝图 + 起始点未设置"（1.7）时跳过该 genStep；玩家起始图（非无缝/起始点有效）
+        /// 照常生成特殊树。1.6 保留 seamless-parent 跳过。默认：开。
+        /// </summary>
+        public bool skipSpecialTreesOnSeamlessMaps = true;
+
         public override void ExposeData()
         {
             Scribe_Values.Look(ref holdPawnAtSeam, "holdPawnAtSeam", true);
@@ -86,6 +95,7 @@ namespace RimExodusBorderless
             Scribe_Values.Look(ref clampCameraToCoverage, "clampCameraToCoverage", true);
             Scribe_Values.Look(ref keepHomeRingAlive, "keepHomeRingAlive", true);
             Scribe_Values.Look(ref blockCrossMapMeleeFallback, "blockCrossMapMeleeFallback", true);
+            Scribe_Values.Look(ref skipSpecialTreesOnSeamlessMaps, "skipSpecialTreesOnSeamlessMaps", true);
             autoLoadRing = autoLoadRing < 0 ? 0 : (autoLoadRing > 5 ? 5 : autoLoadRing);
             base.ExposeData();
         }

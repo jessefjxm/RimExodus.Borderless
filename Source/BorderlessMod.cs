@@ -49,7 +49,8 @@ namespace RimExodusBorderless
             }
             FrameProbe.RegisterCaptureProbe(harmony);
             Patch_CrossMapMeleeGuard.Install(harmony);
-            Log.Message("[RimExodus.Borderless] build=switchrepair-v14 freezeForce=" + ScreenFreeze.ForceEnabled
+            Patch_SpecialTreesSeamlessGuard.Install(harmony);
+            Log.Message("[RimExodus.Borderless] build=switchrepair-v15 freezeForce=" + ScreenFreeze.ForceEnabled
                 + " freezeFrames=" + ScreenFreeze.FreezeFrames + " dump=" + ScreenFreeze.DumpEnabled);
             Log.Message("[RimExodus.Borderless] loaded. GetPatchedMethods: "
                 + harmony.GetPatchedMethods().Count() + " methods.");
@@ -70,6 +71,11 @@ namespace RimExodusBorderless
             listing.CheckboxLabeled("RimExodusBorderless_SettingsBlockCrossMapMeleeLabel".Translate(), ref tmpCrossMapMelee,
                 "RimExodusBorderless_SettingsBlockCrossMapMeleeTip".Translate());
             if (tmpCrossMapMelee != Settings.blockCrossMapMeleeFallback) Settings.blockCrossMapMeleeFallback = tmpCrossMapMelee;
+            listing.Gap(6f);
+            var tmpSpecialTrees = Settings.skipSpecialTreesOnSeamlessMaps;
+            listing.CheckboxLabeled("RimExodusBorderless_SettingsSkipSpecialTreesLabel".Translate(), ref tmpSpecialTrees,
+                "RimExodusBorderless_SettingsSkipSpecialTreesTip".Translate());
+            if (tmpSpecialTrees != Settings.skipSpecialTreesOnSeamlessMaps) Settings.skipSpecialTreesOnSeamlessMaps = tmpSpecialTrees;
             listing.Gap(6f);
             var tmpRepair = Settings.repairMidFrameSwitch;
             listing.CheckboxLabeled("RimExodusBorderless_SettingsRepairMidFrameLabel".Translate(), ref tmpRepair,

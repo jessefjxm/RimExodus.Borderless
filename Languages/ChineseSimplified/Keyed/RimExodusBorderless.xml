@@ -5,6 +5,8 @@
   <RimExodusBorderless_SettingsHoldPawnTip>开启后（默认），玩家单位走到地图边境线时不再被原版"走出地图 = 组/进远行队"的规则踢到大地图，而是停在原地：对端地图还没生成时会顺手把它排进后台生成队列，生成好后正常跨缝走/跨图下令过去即可。\n\n只拦截"走出地图离场"这一条：任务传送门、运输舱、被俘等其它离场路径不受影响；不负责自动续走（跨缝行走由 RimExodus 自己接管）。默认：开。</RimExodusBorderless_SettingsHoldPawnTip>
   <RimExodusBorderless_SettingsBlockCrossMapMeleeLabel>拦截跨图近战兜底（修 "10 jobs in one tick"）</RimExodusBorderless_SettingsBlockCrossMapMeleeLabel>
   <RimExodusBorderless_SettingsBlockCrossMapMeleeTip>RimExodus 的跨图近战会先尝试桥接 Goto；无法桥接时它把目标交回原版，原版仍会生成一个目标在另一张图的 AttackMelee job：近战 JobDriver 跨不过图，同一 tick 反复重选，触发原版 "started 10 jobs in one tick"（洞穴阔步虫刷 183 条 error 就是这个）。开启后（默认），本包只丢弃“非玩家单位的跨图 AttackMelee”这个兜底 job；RimExodus 自己的桥接 Goto、远程跨图射击、玩家的跨图命令都不受影响。默认：开。</RimExodusBorderless_SettingsBlockCrossMapMeleeTip>
+  <RimExodusBorderless_SettingsSkipSpecialTreesLabel>跳过无缝图上的特殊树生成（修 "Accessing player start spot"）</RimExodusBorderless_SettingsSkipSpecialTreesLabel>
+  <RimExodusBorderless_SettingsSkipSpecialTreesTip>RimExodus 增量生成无缝图时会把 MapGenerator.PlayerStartSpot 置为 Invalid，原版 GenStep_SpecialTrees 仍会为每个候选格读它，触发 "Accessing player start spot before setting it"（新殖民地 1210 条）。开启后（默认），本包只在“无缝图 + 起始点未设置”时跳过这个 genStep；玩家起始图（非无缝/起始点有效）照常生成特殊树。1.6 保守地按无缝图父对象跳过。默认：开。</RimExodusBorderless_SettingsSkipSpecialTreesTip>
   <RimExodusBorderless_SettingsNote>常开的还有：自动生成周边地图、地图栏隐藏无人图、连续摄像头。</RimExodusBorderless_SettingsNote>
 
   <RimExodusBorderless_SeamlessTileMapLabel>无缝地块</RimExodusBorderless_SeamlessTileMapLabel>
