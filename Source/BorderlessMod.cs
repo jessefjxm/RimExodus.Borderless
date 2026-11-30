@@ -48,7 +48,8 @@ namespace RimExodusBorderless
                 Log.Warning("[RimExodus.Borderless] offset normalization patch failed: " + ex.Message);
             }
             FrameProbe.RegisterCaptureProbe(harmony);
-            Log.Message("[RimExodus.Borderless] build=switchrepair-v13 freezeForce=" + ScreenFreeze.ForceEnabled
+            Patch_CrossMapMeleeGuard.Install(harmony);
+            Log.Message("[RimExodus.Borderless] build=switchrepair-v14 freezeForce=" + ScreenFreeze.ForceEnabled
                 + " freezeFrames=" + ScreenFreeze.FreezeFrames + " dump=" + ScreenFreeze.DumpEnabled);
             Log.Message("[RimExodus.Borderless] loaded. GetPatchedMethods: "
                 + harmony.GetPatchedMethods().Count() + " methods.");
@@ -64,6 +65,11 @@ namespace RimExodusBorderless
             listing.CheckboxLabeled("RimExodusBorderless_SettingsHoldPawnLabel".Translate(), ref tmp,
                 "RimExodusBorderless_SettingsHoldPawnTip".Translate());
             if (tmp != Settings.holdPawnAtSeam) Settings.holdPawnAtSeam = tmp;
+            listing.Gap(6f);
+            var tmpCrossMapMelee = Settings.blockCrossMapMeleeFallback;
+            listing.CheckboxLabeled("RimExodusBorderless_SettingsBlockCrossMapMeleeLabel".Translate(), ref tmpCrossMapMelee,
+                "RimExodusBorderless_SettingsBlockCrossMapMeleeTip".Translate());
+            if (tmpCrossMapMelee != Settings.blockCrossMapMeleeFallback) Settings.blockCrossMapMeleeFallback = tmpCrossMapMelee;
             listing.Gap(6f);
             var tmpRepair = Settings.repairMidFrameSwitch;
             listing.CheckboxLabeled("RimExodusBorderless_SettingsRepairMidFrameLabel".Translate(), ref tmpRepair,

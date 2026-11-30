@@ -2,7 +2,7 @@ using Verse;
 
 namespace RimExodusBorderless
 {
-    /// <summary>本包设置（只有一项：接缝扣留）。其余功能常开。</summary>
+    /// <summary>本包设置（可单独关闭做 A/B；默认值见各字段注释）。</summary>
     public class BorderlessSettings : ModSettings
     {
         /// <summary>
@@ -66,6 +66,15 @@ namespace RimExodusBorderless
         /// </summary>
         public bool keepHomeRingAlive = true;
 
+        /// <summary>
+        /// 跨图近战兜底拦截（2026-11-30，默认开）。RimExodus 的跨图近战 Prefix 在
+        /// <c>SeamlessCrossMapOrders.CanBridgeTo</c> 为 false 时把目标交回原版；原版仍会生成一个
+        /// targetA 在另一张图的 <c>AttackMelee</c>，JobDriver 跨不过图，同 tick 反复重选直到 10 次触发
+        /// 原版保护（Spelopede 183 条 error 即此）。开启后只丢弃非玩家单位的这种跨图近战兜底；
+        /// RimExodus 的桥接 Goto、远程跨图 Wait_Combat、玩家的跨图命令都不受影响。默认：开。
+        /// </summary>
+        public bool blockCrossMapMeleeFallback = true;
+
         public override void ExposeData()
         {
             Scribe_Values.Look(ref holdPawnAtSeam, "holdPawnAtSeam", true);
@@ -76,6 +85,7 @@ namespace RimExodusBorderless
             Scribe_Values.Look(ref autoLoadRing, "autoLoadRing", 1);
             Scribe_Values.Look(ref clampCameraToCoverage, "clampCameraToCoverage", true);
             Scribe_Values.Look(ref keepHomeRingAlive, "keepHomeRingAlive", true);
+            Scribe_Values.Look(ref blockCrossMapMeleeFallback, "blockCrossMapMeleeFallback", true);
             autoLoadRing = autoLoadRing < 0 ? 0 : (autoLoadRing > 5 ? 5 : autoLoadRing);
             base.ExposeData();
         }

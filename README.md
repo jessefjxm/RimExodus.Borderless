@@ -25,7 +25,7 @@ RimExodus 本体把地图的硬边界变成了接缝，让单位可以走过去�
 
 **依赖**：Harmony（`brrainz.harmony`）→ RimExodus Framework（`RimExodus.Framework`）→
 RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExodus.Borderless`）。
-**支持** 1.6 / 1.7。**构建标记** `build=switchrepair-v13`（见 `Player.log` 里 `[RimExodus.Borderless] build=` 一行）。
+**支持** 1.6 / 1.7。**构建标记** `build=switchrepair-v14`（见 `Player.log` 里 `[RimExodus.Borderless] build=` 一行）。
 
 - **源码仓库**：<https://github.com/jessefjxm/RimExodus.Borderless>
 - **Steam 创意工坊**：<https://steamcommunity.com/sharedfiles/filedetails/?id=3848488538>
@@ -138,6 +138,7 @@ DefInjected 改不到，所以另有 `Patches_LabelOverride.cs`（getter Postfix
 | `SeamlessTileManager.RemoveRollingMap` | Prefix | 家园一圈禁止滚动删除 | 唯一 pawn 死后家园一圈被删 | `keepHomeRingAlive` |
 | `SeamlessCameraFocus.TryAutoFocusOnArrival` | Prefix/Postfix | 到图自动聚焦的镜头漂移修正 | 到图瞬间抖一下 | — |
 | `Pawn.ExitMap` | Prefix | 接缝扣留 | 走到边界会被踢进远行队 | `holdPawnAtSeam` |
+| `JobGiver_AIFightEnemy.TryGiveJob` | Postfix (Priority.Last) | 只丢弃非玩家单位的跨图 AttackMelee 兜底；修 `10 jobs in one tick` | 跨图近战兜底 loop 回来 | `blockCrossMapMeleeFallback` |
 | `ColonistBar.CheckRecacheEntries` | Prefix/Postfix | 隐藏无人图分组 | 栏里出现可点进去的无人图 | — |
 | `MapParent_SeamlessTile.get_Label` | Postfix | 硬编码 Label 的汉化 | 大地图上仍显示英文 | — |
 
@@ -150,6 +151,7 @@ DefInjected 改不到，所以另有 `Patches_LabelOverride.cs`（getter Postfix
 | 设置 | 默认 | 说明 |
 |---|---|---|
 | 接缝扣留 | 开 | pawn 走到边界不送进远行队，停在接缝上 |
+| 跨图近战兜底拦截 | 开 | 只丢弃非玩家单位的跨图 AttackMelee 兜底，修 "started 10 jobs in one tick"；保留桥接 Goto 与远程跨图射击 |
 | 修复帧中切图黑帧 | 开 | 帧内切图时补计划 + 画面/镜头坐标系对齐 |
 | 切焦点后镜头防露黑 | 开 | 焦点切走后视野没被覆盖就把镜头移到新图记忆位置；当前图没人时一次性回焦到活人地图 |
 | 可见邻图不休眠 | 开 | 当前图的直接邻图只降频、不整图休眠 |
