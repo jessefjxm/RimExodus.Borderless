@@ -12,6 +12,7 @@ namespace RimExodusBorderless
     ///
     /// 抓屏用 `Texture2D.ReadPixels`（读的是上一帧已渲染的后缓冲）；失败只记一条 ErrorOnce 并不冻结。
     /// </summary>
+    [StaticConstructorOnStartup]
     internal static class ScreenFreeze
     {
         private static Texture2D frozen;

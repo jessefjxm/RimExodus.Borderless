@@ -133,8 +133,9 @@ namespace RimExodusBorderless
             if (__result != null) return;
             try
             {
-                // 主菜单/加载早期 Find.World 还没建好，WorldRendererUtility.DrawingMap 会空引用。
-                if (Current.Game == null || Find.World == null) return;
+                // 主菜单/读档早期：Find.World 可能已存在但 renderer 还没建好，
+                // WorldRendererUtility.CurrentWorldRenderMode 会直接解引用 Find.World.renderer。
+                if (Current.Game == null || Find.World == null || Find.World.renderer == null) return;
                 if (!WorldRendererUtility.DrawingMap) return;
                 if (LongEventHandler.ShouldWaitForEvent) return;
                 if (!Enabled && captureNulls >= 20) return; // 无探针时最多记 20 条，防刷屏

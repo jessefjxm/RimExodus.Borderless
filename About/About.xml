@@ -50,14 +50,17 @@ License: MIT. Source: https://github.com/jessefjxm/RimExodus.Borderless</descrip
     <li>
       <packageId>brrainz.harmony</packageId>
       <displayName>Harmony</displayName>
+      <steamWorkshopUrl>steam://url/CommunityFilePage/2009463077</steamWorkshopUrl>
     </li>
     <li>
       <packageId>RimExodus.Framework</packageId>
       <displayName>RimExodus Framework</displayName>
+      <steamWorkshopUrl>steam://url/CommunityFilePage/3830299150</steamWorkshopUrl>
     </li>
     <li>
       <packageId>RimExodus.SeamlessWorld</packageId>
       <displayName>RimExodus — Seamless World</displayName>
+      <steamWorkshopUrl>steam://url/CommunityFilePage/3790423611</steamWorkshopUrl>
     </li>
   </modDependencies>
   <loadAfter>

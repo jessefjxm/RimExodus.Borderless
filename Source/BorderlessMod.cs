@@ -48,7 +48,7 @@ namespace RimExodusBorderless
                 Log.Warning("[RimExodus.Borderless] offset normalization patch failed: " + ex.Message);
             }
             FrameProbe.RegisterCaptureProbe(harmony);
-            Log.Message("[RimExodus.Borderless] build=switchrepair-v12 freezeForce=" + ScreenFreeze.ForceEnabled
+            Log.Message("[RimExodus.Borderless] build=switchrepair-v13 freezeForce=" + ScreenFreeze.ForceEnabled
                 + " freezeFrames=" + ScreenFreeze.FreezeFrames + " dump=" + ScreenFreeze.DumpEnabled);
             Log.Message("[RimExodus.Borderless] loaded. GetPatchedMethods: "
                 + harmony.GetPatchedMethods().Count() + " methods.");

@@ -25,7 +25,7 @@ RimExodus 本体把地图的硬边界变成了接缝，让单位可以走过去�
 
 **依赖**：Harmony（`brrainz.harmony`）→ RimExodus Framework（`RimExodus.Framework`）→
 RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExodus.Borderless`）。
-**支持** 1.6 / 1.7。**构建标记** `build=switchrepair-v12`（见 `Player.log` 里 `[RimExodus.Borderless] build=` 一行）。
+**支持** 1.6 / 1.7。**构建标记** `build=switchrepair-v13`（见 `Player.log` 里 `[RimExodus.Borderless] build=` 一行）。
 
 - **源码仓库**：<https://github.com/jessefjxm/RimExodus.Borderless>
 - **Steam 创意工坊**：<https://steamcommunity.com/sharedfiles/filedetails/?id=3848488538>
