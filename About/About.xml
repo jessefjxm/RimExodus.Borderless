@@ -3,7 +3,11 @@
   <name>RimExodus Borderless — 无边世界</name>
   <author>Lenovo</author>
   <packageId>RimExodus.Borderless</packageId>
-  <description>RimExodus（Seamless World）的配套扩展包：不改动主 mod 的任何文件，只用它的公开接口 + Harmony 补丁。
+  <description>【核心：视野里永远不会出现黑色虚空——镜头走到哪里，哪里就有地图，世界看起来真的无边无际。】
+RimExodus 本体让单位可以跨过地图边界，但镜头靠近边界、拉远或切焦点时，画面仍会露出没被画出来的黑色虚空。本包把视野覆盖满：没有黑边、没有黑角、没有整屏闪黑，镜头能一路平移过一张又一张地图。
+（由四层保证：①有效地图周围 0–5 圈空白地块提前生成 ②镜头活动范围 = 已加载地图方框并集 ③帧内切图那一帧画面与镜头坐标系对齐、补收集渲染计划 ④视野四角 9 点采样，超出就挪镜头/收视野。）
+
+RimExodus（Seamless World）的配套扩展包：不改动主 mod 的任何文件，只用它的公开接口 + Harmony 补丁。
 
 【新增的能力（本体没有）】
 · 自动补周边地图——每张"有效地图"（有玩家单位或玩家家园）周围 0–5 圈（默认 1 圈）的空白地块在后台分帧生成好，不用等 pawn 走到边界。派系基地/任务地点/营地一律跳过，不生成也不唤醒。
@@ -24,6 +28,10 @@
 
 需要同时启用 RimExodus Framework 与 RimExodus — Seamless World（1.6 / 1.7）。
 许可证：MIT。源码仓库：https://github.com/jessefjxm/RimExodus.Borderless
+
+CORE: never see the black void again — wherever the camera goes, there is map, so the world really does feel endless.
+RimExodus lets pawns cross map borders, but the camera near a border, zoomed out, or after a focus switch still shows unwritten black void. This pack fills the view: no black edges, no black corners, no full-black frame — the camera can pan across map after map over continuous terrain.
+(Four layers: (1) 0-5 rings of blank tiles pre-generated around every effective map; (2) camera range = union of loaded map rects; (3) on a mid-frame map switch the frame's geometry and the camera stay in the same coordinate space and render plans are re-collected; (4) 9-point view sampling that nudges the camera or trims zoom so corners stay over drawn terrain.)
 
 An add-on pack for RimExodus (Seamless World). It does not modify the base mod; it only uses its public API plus Harmony patches.
 

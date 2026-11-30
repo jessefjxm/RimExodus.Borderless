@@ -1,13 +1,31 @@
 # RimExodus Borderless — 无边世界
 
-RimExodus（Seamless World）的**配套扩展包**。不改动主 mod 的源码或资源：只调用它的公开接口
-（`SeamlessTilePreloader.QueuePreload`、`SeamlessTileGraph.GetAllNeighbors`、`SeamlessViewProjection`、
-`SeamlessPolygonGeometry` 等）并打本包自己的 Harmony 补丁。
+## **视野里永远不会出现黑色虚空：镜头走到哪里，哪里就有地图。**
 
-需要同时启用：Harmony（`brrainz.harmony`）→ RimExodus Framework（`RimExodus.Framework`）→
+RimExodus 本体把地图的硬边界变成了接缝，让单位可以走过去。但只要镜头靠近边界、拉远、或者切一次焦点，
+画面四角或整屏仍会露出**没被画出来的黑色虚空**——因为"能走过去"和"眼睛看不到墙外"是两件事。
+
+本包做的就是后一件：**把视野覆盖满，让世界真的看起来无边无际。** 没有黑边、没有黑角、没有整屏闪黑，
+镜头可以一路平移过一张又一张地图，看到的永远是连着的地形。
+
+> 一句话对比：RimExodus 让边境**可以走过去**；RimExodus Borderless 让镜头**永远看不到墙外**。
+
+### 这个"不露虚空"由四层一起保证
+
+| 层 | 做法 | 不这么做会怎样 |
+|---|---|---|
+| ① 地图先铺好 | 每张有效地图（有玩家单位 / 玩家家园）周围 0–5 圈空白地块**提前**生成 | 镜头附近没有已加载的图 → 直接是黑的 |
+| ② 镜头只走已画区域 | 可移动范围 = 已加载地图方框的并集；越界就夹回最近合法矩形 | 镜头能被推到图外 → 露黑 |
+| ③ 切图那一帧也不掉图 | 帧内切图时让"这一帧的画面"和"镜头坐标系"保持一致，补收集渲染计划 | 过缝/切焦点瞬间黑一帧（"半闪"） |
+| ④ 角落也兜住 | 视野四角 9 点采样，超出已渲染地图就先挪镜头、再收视野（最多 40%） | 拉远时四角露出一点黑 |
+
+这四层里，②③④ 都是本包补的；②③ 还顺带修掉了 RimExodus 本体几个帧级渲染时序缺陷（详见第二节 patch 清单）。
+
+---
+
+**依赖**：Harmony（`brrainz.harmony`）→ RimExodus Framework（`RimExodus.Framework`）→
 RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExodus.Borderless`）。
-
-支持 1.6 / 1.7。构建标记：`build=switchrepair-v12`（见 `Player.log` 里 `[RimExodus.Borderless] build=` 一行）。
+**支持** 1.6 / 1.7。**构建标记** `build=switchrepair-v12`（见 `Player.log` 里 `[RimExodus.Borderless] build=` 一行）。
 
 - **源码仓库**：<https://github.com/jessefjxm/RimExodus.Borderless>
 - **Steam 创意工坊**：<https://steamcommunity.com/sharedfiles/filedetails/?id=3848488538>
@@ -16,6 +34,7 @@ RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExod
 ---
 
 ## 一分钟看懂
+
 
 | 事项 | 性质 | 说明 |
 |---|---|---|
@@ -240,7 +259,12 @@ dotnet build Source/RimExodusBorderless.csproj -c Release -t:Rebuild \
 
 ## English summary
 
-**RimExodus Borderless** is a companion pack for RimExodus (Seamless World). It adds what the base mod
+**RimExodus Borderless — the view is never filled with black void: wherever the camera goes, there is map.**
+RimExodus (Seamless World) lets pawns cross map borders, but the camera near a border, zoomed out, or
+after a focus switch still reveals unwritten black void. This pack covers it, so the world really looks
+endless: no black edges, no black corners, no full-black frame.
+
+Mechanically, it is a companion pack for RimExodus (Seamless World). It adds what the base mod
 doesn't do (background generation of the surrounding ring of blank tile maps, a continuous camera across
 map borders, hiding unmanned map groups in the colonist bar, holding pawns at seams, and a view-coverage
 guard), and it fixes four frame-level rendering defects in the base mod (half-black flash when leaving a
