@@ -29,6 +29,8 @@ RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExod
 
 功能全部默认开启；除"规范化邻居偏移"外都能在设置里单独关掉做 A/B。
 
+<img width="1920" height="1080" alt="2026-11-29 23-18-49" src="https://github.com/user-attachments/assets/a0f60013-af37-4016-9d46-e06ffcd5a024" />
+
 ---
 
 ## 一、相比 RimExodus 新增的能力（本体没有的）
