@@ -44,6 +44,16 @@ namespace RimExodusBorderless
         /// </summary>
         public bool hideVoidLighting = false;
 
+        /// <summary>
+        /// 视野空洞补画（2026-12-04 移植自 RE 分支，默认开）：给「没有任何正在被画的地图覆盖、
+        /// 且紧邻已画地形」的格子补一块不透明地形 quad，消除接缝顶点那种 1–2 格的黑缝。
+        ///
+        /// 只改绘制、不改地形数据；材质取本图 terrain 层的真实地形材质（void/水面材质单独画 quad 会出纯黑）。
+        /// 注意：RE 的「原生邻图渲染」开关（`nativeNeighborRendering`）打开时，本包不经过 RE 的邻图收集器，
+        /// 补画不生效——那条路径由 REF 的渲染计划接管。
+        /// </summary>
+        public bool viewBackdropEnabled = true;
+
         // ===== 交互 =====
 
         /// <summary>
@@ -148,6 +158,7 @@ namespace RimExodusBorderless
             Scribe_Values.Look(ref seamBakeEnabled, "seamBakeEnabled", true);
             Scribe_Values.Look(ref hideHoleShadow, "hideHoleShadow", false);
             Scribe_Values.Look(ref hideVoidLighting, "hideVoidLighting", false);
+            Scribe_Values.Look(ref viewBackdropEnabled, "viewBackdropEnabled", true);
             Scribe_Values.Look(ref continuousCamera, "continuousCamera", true);
             Scribe_Values.Look(ref holdPawnAtSeam, "holdPawnAtSeam", true);
             Scribe_Values.Look(ref focusSwitchCamera, "focusSwitchCamera", true);

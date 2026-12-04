@@ -5,7 +5,7 @@
   <packageId>RimExodus.Borderless</packageId>
   <description>【核心：视野里永远不会出现黑色虚空——镜头走到哪里，哪里就有地图，世界看起来真的无边无际。】
 RimExodus 本体让单位可以跨过地图边界，但镜头靠近边界、拉远或切焦点时，画面仍会露出没被画出来的黑色虚空。本包把视野覆盖满：没有黑边、没有黑角、没有整屏闪黑，镜头能一路平移过一张又一张地图。
-（由三层保证：①有效地图周围 0–5 圈空白地块提前生成，逐圈推进 ②镜头活动范围 = 所有有效地图方框的并集，越界即夹回、绝不强制改缩放 ③接缝一圈的虚空格在烘焙时垫上邻图地形，消除沿接缝的黑带/亮线。）
+（由三层保证：①有效地图周围 0–5 圈空白地块提前生成，逐圈推进 ②镜头活动范围 = 所有有效地图方框的并集，越界即夹回、绝不强制改缩放 ③接缝一圈的虚空格在烘焙时垫上邻图地形，顶点处谁都不画的 1–2 格再补一块地形 quad，消除沿接缝的黑带/亮线。）
 
 RimExodus（Seamless World）的配套扩展包：不改动主 mod 的任何文件，只用它的公开接口 + Harmony 补丁。
 
@@ -28,14 +28,14 @@ RimExodus（Seamless World）的配套扩展包：不改动主 mod 的任何文�
 · 当前图没玩家单位时，一次性把焦点回到最近的活人地图。
 · 新地图特殊树生成刷红字 / 跨图近战兜底 "10 jobs in one tick"。
 
-【设置】总开关 / 连续摄像头 / 接缝垫底（可做性能 A/B）/ 殖民者栏隐藏无人图 / 连当前空图一起隐藏 / 接缝扣留 / 过缝不闪 / 家园一圈保活 / 自动加载环数(0–5) / 聚焦跟随 / 规范化邻居偏移，另有**两个**默认关闭的实验项（虚空暗影 quad、虚空光照 quad）。除实验项外默认全开，均可单独关闭做 A/B。
+【设置】总开关 / 连续摄像头 / 接缝垫底（可做性能 A/B）/ 视野空洞补画 / 殖民者栏隐藏无人图 / 连当前空图一起隐藏 / 接缝扣留 / 过缝不闪 / 家园一圈保活 / 自动加载环数(0–5) / 聚焦跟随 / 规范化邻居偏移，另有**两个**默认关闭的实验项（虚空暗影 quad、虚空光照 quad）。除实验项外默认全开，均可单独关闭做 A/B。
 
 需要同时启用 RimExodus Framework 与 RimExodus — Seamless World（1.6 / 1.7）。
 许可证：MIT。源码仓库：https://github.com/jessefjxm/RimExodus.Borderless
 
 CORE: never see the black void again — wherever the camera goes, there is map, so the world really does feel endless.
 RimExodus lets pawns cross map borders, but the camera near a border, zoomed out, or after a focus switch still shows unwritten black void. This pack fills the view: no black edges, no black corners, no full-black frame — the camera can pan across map after map over continuous terrain.
-(Three layers: (1) 0-5 rings of blank tiles pre-generated around every effective map, one ring at a time; (2) camera range = the union of the boxes of all effective maps, clamped back instead of ever forcing a zoom change; (3) the void ring along each seam is temporarily backfilled with the neighbor's terrain while the terrain layer is baked, removing the dark band and the bright line.)
+(Three layers: (1) 0-5 rings of blank tiles pre-generated around every effective map, one ring at a time; (2) camera range = the union of the boxes of all effective maps, clamped back instead of ever forcing a zoom change; (3) the void ring along each seam is temporarily backfilled with the neighbor's terrain while the terrain layer is baked, and the few cells at hexagon vertices that no map draws get an opaque terrain quad, removing the dark band and the bright line.)
 
 An add-on pack for RimExodus (Seamless World). It does not modify the base mod; it only uses its public API plus Harmony patches.
 

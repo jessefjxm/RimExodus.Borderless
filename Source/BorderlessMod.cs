@@ -220,6 +220,9 @@ namespace RimExodusBorderless
             CheckRow(listing, "RimExodusBorderless_SettingsSeamBakeLabel",
                 "RimExodusBorderless_SettingsSeamBakeTip",
                 v => Settings.seamBakeEnabled = v, Settings.seamBakeEnabled);
+            CheckRow(listing, "RimExodusBorderless_SettingsViewBackdropLabel",
+                "RimExodusBorderless_SettingsViewBackdropTip",
+                v => Settings.viewBackdropEnabled = v, Settings.viewBackdropEnabled);
             CheckRow(listing, "RimExodusBorderless_SettingsHideHoleShadowLabel",
                 "RimExodusBorderless_SettingsHideHoleShadowTip",
                 v => Settings.hideHoleShadow = v, Settings.hideHoleShadow);

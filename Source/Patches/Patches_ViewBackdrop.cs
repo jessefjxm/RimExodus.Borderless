@@ -1,0 +1,354 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using HarmonyLib;
+using RimExodus;
+using RimWorld;
+using RimWorld.Planet;
+using UnityEngine;
+using Verse;
+
+namespace RimExodusBorderless
+{
+    /// <summary>
+    /// 视野空洞补画（2026-12-04 移植自 RimExodus 分支的 `CollectViewBackdrop`，改为附属包实现）。
+    ///
+    /// 【为什么】六边形拼花在接缝顶点处有 1–2 格既不在本图多边形内、也不在任何邻图多边形内
+    /// （多边形投影残差），那些格谁都不画，露的就是相机清色 = 接缝黑缝。用户定案：视野里不允许
+    /// 出现这种黑底。
+    ///
+    /// 【怎么做】不改 RE 渲染器、不新建 mesh：RE 的 `SeamlessTileRenderer.MapComponentDrawInner`
+    /// 在一帧里做「收集 drawCommands → 排序 → 提交」，收集的最后一步是 `CollectSkyTintRects()`。
+    /// 这里给它挂 Postfix，在**提交之前**把我们算出的补画 quad 追加进 RE 自己的 `drawCommands`，
+    /// 之后框架/即时两条提交路径都会原样处理它们（矩阵就是宿主格坐标，与邻图收集口径一致）。
+    ///
+    /// 【补哪些格】只补「没有任何**正在被画**的地图覆盖、且距已画地形 ≤2 格」的格：
+    /// - 远处大片 void 不补（会铺出整块假地表，反而更难看，且是用户明说"不处理"的世界外虚空）；
+    /// - 休眠/生成中的邻图不算"已画"（它们这一帧不提交）。
+    ///
+    /// 【材质】取本图 terrain 层里**带主贴图且不是 ShadowMask** 的真实子网格材质：
+    /// RE 分支实测过，用 void 占位材质 / 现造材质 / 水面材质单独画 quad 都会渲染成纯黑。
+    /// 只在本图第一次使用时扫一次，之后缓存。
+    ///
+    /// 【性能】格子集合与 boxed 命令只在「视区 / 邻图集合 / 休眠状态」变化时重算；
+    /// 每帧只做 `drawCommands.Add`（O(格数)，无反射、无材质查找）。
+    /// 2026-12-04 RE 分支那次 1fps 就是"每帧每格找最近材质"造成的，这里必须避开。
+    ///
+    /// 【门控】总开关 → `viewBackdropEnabled`（默认开）。RE 渲染器内部结构拿不到时只记一条
+    /// Warning 并永久降级（补画关闭，其余功能不受影响）。
+    /// </summary>
+    internal static class ViewBackdrop
+    {
+        /// <summary>只补贴着已画地形多远的空洞（格）。</summary>
+        private const int NearDrawnRadius = 2;
+
+        private static bool resolved;
+        private static bool ready;
+        private static string resolveError;
+
+        private static FieldInfo drawCommandsField;
+        private static Type commandType;
+        private static FieldInfo meshField;
+        private static FieldInfo materialField;
+        private static FieldInfo matrixField;
+        private static FieldInfo renderQueueField;
+        private static FieldInfo renderLayerField;
+        private static FieldInfo sequenceField;
+        private static AccessTools.FieldRef<MapDrawer, Section[,]> sectionsRef;
+        private static AccessTools.FieldRef<Section, List<SectionLayer>> layersRef;
+
+        private static IList drawCommands;
+        private static SeamlessTileRenderer ownerRenderer;
+        private static Material material;
+        private static Map materialMap;
+
+        private static long cacheKey = long.MinValue;
+        private static readonly List<IntVec3> cells = new List<IntVec3>();
+        private static readonly List<object> commands = new List<object>();
+        private static readonly Dictionary<IntVec3, object> boxedByCell = new Dictionary<IntVec3, object>();
+        private static readonly List<SeamlessTileGraph.NeighborInfo> drawnNeighbors =
+            new List<SeamlessTileGraph.NeighborInfo>();
+        private static readonly List<SeamlessTileGraph.NeighborInfo> allNeighbors =
+            new List<SeamlessTileGraph.NeighborInfo>();
+
+        private static float logTime;
+
+        internal static bool Active
+        {
+            get
+            {
+                if (!BorderlessSettings.MasterEnabled) return false;
+                return BorderlessMod.Settings == null || BorderlessMod.Settings.viewBackdropEnabled;
+            }
+        }
+
+        /// <summary>补画入口：由 <see cref="Patch_CollectSkyTintRects_ViewBackdrop"/> 在收集末尾调用。</summary>
+        internal static void Paint(SeamlessTileRenderer renderer)
+        {
+            if (!Active || renderer == null) return;
+            var map = renderer.map;
+            if (map == null || map.Disposed || map != Find.CurrentMap) return;
+            if (!WorldRendererUtility.DrawingMap) return;
+
+            if (!Resolve()) return;
+            try
+            {
+                if (drawCommands == null || ownerRenderer != renderer)
+                {
+                    drawCommands = drawCommandsField.GetValue(renderer) as IList;
+                    ownerRenderer = renderer;
+                    cacheKey = long.MinValue;
+                }
+
+                if (drawCommands == null) return;
+                if (materialMap != map)
+                {
+                    materialMap = map;
+                    material = FindBackdropMaterial(map);
+                    cacheKey = long.MinValue;
+                    boxedByCell.Clear();
+                }
+
+                if (material == null) return;
+
+                var view = Find.CameraDriver?.CurrentViewRect ?? CellRect.Empty;
+                if (view.Width <= 0 || view.Height <= 0) return;
+
+                RebuildIfNeeded(map, view);
+                for (var i = 0; i < commands.Count; i++) drawCommands.Add(commands[i]);
+
+                if (CameraRange.ProbeEnabled && Time.realtimeSinceStartup - logTime > 20f)
+                {
+                    logTime = Time.realtimeSinceStartup;
+                    Log.Message("[RimExodus.Borderless] view backdrop: painted " + commands.Count
+                                + " uncovered cell(s) in view " + view
+                                + " mat=" + (material != null ? material.name : "null"));
+                }
+            }
+            catch (Exception ex)
+            {
+                ready = false;
+                Log.WarningOnce("[RimExodus.Borderless] view backdrop disabled after failure: " + ex, 0x0B0D9B01);
+            }
+        }
+
+        // ------------------------------------------------------------------ 反射解析
+
+        private static bool Resolve()
+        {
+            if (resolved) return ready;
+            resolved = true;
+            try
+            {
+                const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                commandType = typeof(SeamlessTileRenderer).GetNestedType("TerrainDrawCommand", BindingFlags.NonPublic);
+                drawCommandsField = typeof(SeamlessTileRenderer).GetField("drawCommands", Flags);
+                if (commandType == null || drawCommandsField == null)
+                {
+                    resolveError = "TerrainDrawCommand/drawCommands not found";
+                    return false;
+                }
+
+                meshField = commandType.GetField("mesh", BindingFlags.Instance | BindingFlags.Public);
+                materialField = commandType.GetField("material", BindingFlags.Instance | BindingFlags.Public);
+                matrixField = commandType.GetField("matrix", BindingFlags.Instance | BindingFlags.Public);
+                renderQueueField = commandType.GetField("renderQueue", BindingFlags.Instance | BindingFlags.Public);
+                renderLayerField = commandType.GetField("renderLayer", BindingFlags.Instance | BindingFlags.Public);
+                sequenceField = commandType.GetField("sequence", BindingFlags.Instance | BindingFlags.Public);
+                if (meshField == null || materialField == null || matrixField == null
+                    || renderQueueField == null || renderLayerField == null || sequenceField == null)
+                {
+                    resolveError = "TerrainDrawCommand fields not found";
+                    return false;
+                }
+
+                sectionsRef = AccessTools.FieldRefAccess<MapDrawer, Section[,]>("sections");
+                layersRef = AccessTools.FieldRefAccess<Section, List<SectionLayer>>("layers");
+                if (sectionsRef == null || layersRef == null)
+                {
+                    resolveError = "MapDrawer.sections / Section.layers not resolved";
+                    return false;
+                }
+
+                ready = true;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                resolveError = ex.Message;
+                return false;
+            }
+            finally
+            {
+                if (!ready && resolveError != null)
+                {
+                    Log.WarningOnce("[RimExodus.Borderless] view backdrop unavailable (" + resolveError
+                                    + "); the seam holes will show the camera clear colour.", 0x0B0D9B02);
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ 材质
+
+        /// <summary>本图 terrain 层里带主贴图、且不是 ShadowMask 的真实子网格材质。找不到返回 null。</summary>
+        private static Material FindBackdropMaterial(Map map)
+        {
+            try
+            {
+                var sections = sectionsRef(map.mapDrawer);
+                if (sections == null) return null;
+                foreach (var section in sections)
+                {
+                    if (section == null) continue;
+                    var layers = layersRef(section);
+                    if (layers == null) continue;
+                    foreach (var layer in layers)
+                    {
+                        if (layer == null || layer.GetType() != typeof(SectionLayer_Terrain)) continue;
+                        foreach (var sub in layer.subMeshes)
+                        {
+                            var candidate = sub?.material;
+                            if (candidate == null || candidate.shader == null) continue;
+                            if (candidate.mainTexture == null) continue;
+                            if (candidate.shader.name.IndexOf("ShadowMask", StringComparison.OrdinalIgnoreCase) >= 0)
+                                continue;
+                            return candidate;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.WarningOnce("[RimExodus.Borderless] view backdrop material scan failed: " + ex, 0x0B0D9B03);
+            }
+
+            return null;
+        }
+
+        // ------------------------------------------------------------------ 格子集合
+
+        private static void RebuildIfNeeded(Map map, CellRect view)
+        {
+            drawnNeighbors.Clear();
+            allNeighbors.Clear();
+            SeamlessTileGraph.PopulateNeighbors(map, allNeighbors);
+            for (var i = 0; i < allNeighbors.Count; i++)
+            {
+                var n = allNeighbors[i];
+                if (n.map == null || n.map.Disposed) continue;
+                if (SeamlessDormancyManager.IsDormant(n.map)) continue;
+                if (IncrementalMapGenerator.IsGenerating(n.map)) continue;
+                drawnNeighbors.Add(n);
+            }
+
+            var key = ComputeKey(map, view);
+            if (key == cacheKey) return;
+            cacheKey = key;
+
+            cells.Clear();
+            commands.Clear();
+            var y = AltitudeLayer.Terrain.AltitudeFor() - 0.05f;
+            for (var z = view.minZ; z <= view.maxZ; z++)
+            {
+                for (var x = view.minX; x <= view.maxX; x++)
+                {
+                    if (DrawnAt(map, x, z)) continue;
+                    if (!NearDrawn(map, x, z)) continue;
+                    var cell = new IntVec3(x, 0, z);
+                    cells.Add(cell);
+                    if (!boxedByCell.TryGetValue(cell, out var box))
+                    {
+                        box = CreateCommand(cell, y);
+                        boxedByCell[cell] = box;
+                    }
+                    commands.Add(box);
+                }
+            }
+
+            // 清掉长期不可见的缓存，避免换图/换季无限增长。
+            if (boxedByCell.Count > 4096) boxedByCell.Clear();
+        }
+
+        private static long ComputeKey(Map map, CellRect view)
+        {
+            long key = map.uniqueID;
+            key = key * 1000003 ^ view.minX * 73856093L ^ view.minZ * 19349663L
+                  ^ view.maxX * 83492791L ^ view.maxZ * 2654435761L;
+            for (var i = 0; i < allNeighbors.Count; i++)
+            {
+                var n = allNeighbors[i];
+                if (n.map == null) continue;
+                key = key * 31 + n.map.uniqueID;
+                key = key * 31 + n.offset.x;
+                key = key * 31 + n.offset.z;
+                key = key * 31 + (SeamlessDormancyManager.IsDormant(n.map) ? 1 : 0);
+                key = key * 31 + (IncrementalMapGenerator.IsGenerating(n.map) ? 2 : 0);
+            }
+
+            return key;
+        }
+
+        /// <summary>(x,z) 是否有正在被画的地图提交了地形（宿主或非休眠邻图）。</summary>
+        private static bool DrawnAt(Map host, int x, int z)
+        {
+            if (x >= 0 && z >= 0 && x < host.Size.x && z < host.Size.z)
+            {
+                var def = host.terrainGrid.TerrainAt(new IntVec3(x, 0, z));
+                if (def != null && !def.dontRender) return true;
+            }
+
+            for (var i = 0; i < drawnNeighbors.Count; i++)
+            {
+                var n = drawnNeighbors[i];
+                var lx = x - n.offset.x;
+                var lz = z - n.offset.z;
+                if (lx < 0 || lz < 0 || lx >= n.map.Size.x || lz >= n.map.Size.z) continue;
+                var def = n.map.terrainGrid.TerrainAt(new IntVec3(lx, 0, lz));
+                if (def != null && !def.dontRender) return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>(x,z) 周围是否紧邻已画地形（只补贴边空洞，不铺大片假地表）。</summary>
+        private static bool NearDrawn(Map host, int x, int z)
+        {
+            for (var dz = -NearDrawnRadius; dz <= NearDrawnRadius; dz++)
+            {
+                for (var dx = -NearDrawnRadius; dx <= NearDrawnRadius; dx++)
+                {
+                    if (dx == 0 && dz == 0) continue;
+                    if (DrawnAt(host, x + dx, z + dz)) return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>构造一条 boxed 的 <c>TerrainDrawCommand</c>（只在新格出现时调用一次）。</summary>
+        private static object CreateCommand(IntVec3 cell, float y)
+        {
+            // private 嵌套 struct：显式 nonPublic，避免 Activator 的可见性检查。
+            var box = Activator.CreateInstance(commandType, true);
+            meshField.SetValue(box, MeshPool.plane10);
+            materialField.SetValue(box, material);
+            matrixField.SetValue(box, Matrix4x4.TRS(
+                new Vector3(cell.x + 0.5f, y, cell.z + 0.5f), Quaternion.identity, Vector3.one));
+            renderQueueField.SetValue(box, material.renderQueue);
+            renderLayerField.SetValue(box, 0);
+            sequenceField.SetValue(box, 0);
+            return box;
+        }
+    }
+
+    /// <summary>
+    /// RE 渲染器每帧「收集 drawCommands」的最后一步是 `CollectSkyTintRects()`；在它之后追加补画命令，
+    /// 后续的框架/即时提交会原样处理。方法缺失时由 PatchAllResilient 记失败并跳过本功能。
+    /// </summary>
+    [HarmonyPatch(typeof(SeamlessTileRenderer), "CollectSkyTintRects")]
+    internal static class Patch_CollectSkyTintRects_ViewBackdrop
+    {
+        private static void Postfix(SeamlessTileRenderer __instance) => ViewBackdrop.Paint(__instance);
+    }
+}

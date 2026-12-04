@@ -16,7 +16,7 @@ RimExodus 本体把地图的硬边界变成了接缝，让单位可以走过去�
 |---|---|---|
 | ① 地图先铺好 | 每张有效地图（有玩家单位 / 玩家家园）周围 0–5 圈空白地块**提前**生成，逐圈推进 | 镜头附近没有已加载的图 → 直接是黑的 |
 | ② 镜头只走有立足点的地方 | 可移动范围 = 所有**有效地图**方框的并集；越界就夹回最近合法矩形，**任何情况下都不改缩放** | 镜头能被推到图外 → 露黑 |
-| ③ 接缝本身也不留缝 | 虚空格在**烘焙地形层的那一刻**临时垫上邻图地形，随后立即还原 | 邻图水面边缘渐隐露底 → 沿接缝一条黑带/亮线 |
+| ③ 接缝本身也不留缝 | 虚空格在**烘焙地形层的那一刻**临时垫上邻图地形，随后立即还原；顶点处 1–2 格谁都不画的空洞再补一块地形 quad | 邻图水面边缘渐隐露底 → 沿接缝一条黑带/亮线；顶点处露黑 |
 
 ②③ 是本包补的；③ 还顺带修掉了本体的接缝黑带缺陷。帧级的"整屏黑一帧/帧中切图缺图"自
 **RimExodus Framework 1.0.8** 起由框架的帧事务接管，本包不再重复打补丁（见第二节）。
@@ -132,7 +132,26 @@ RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExod
 - 只处理 `SeamlessTileGraph.PopulateNeighbors(map)` 非空的地图（= 参与无缝层）。
 - `seamBakeEnabled` 可关：它在这些图每次重建地形层时都会跑，曾在超远视野下被怀疑拖帧（见"已知限制"）。
 
-### 7. 过缝不闪（`Source/Patches/Patches_DormancyVisibleRing.cs`）
+### 7. 视野空洞补画（`Source/Patches/Patches_ViewBackdrop.cs`，默认开）
+
+六边形拼接的顶点处会有一两格既不在本图多边形内、也不在任何邻图多边形内（投影残差），谁都不画，
+露出的就是相机清色 = 接缝黑缝。
+
+本包在 RE 每帧收集 drawCommands 的最后一步（`SeamlessTileRenderer.CollectSkyTintRects`）之后，
+把这类格子的补画命令**追加进 RE 自己的 `drawCommands`**，由 RE 原有的框架/即时提交路径原样处理
+（矩阵就是宿主格坐标，与邻图收集口径一致）。
+
+- 只补「没有任何**正在被画**的地图覆盖、且距已画地形 ≤2 格」的格；休眠/生成中的邻图不算已画。
+  世界之外的大片虚空不铺假地表（用户 2026-12-04 明示不处理）。
+- 材质取本图 terrain 层里「带主贴图、非 ShadowMask」的真实子网格材质并缓存——
+  RE 分支实测过，void 占位材质 / 现造材质 / 水面材质单独画 quad 都会渲染成纯黑。
+- 格子集合与 boxed 命令只在视区/邻图/休眠状态变化时重算，每帧只做 `Add`。
+  （RE 分支那次 1fps 就是"每帧每格找最近材质"造成的，这里刻意避开。）
+- 内部结构解析失败 → 一条 Warning + 补画降级，其余功能不受影响。
+- **限制**：RE 的「高兼容性原版邻图渲染」（`nativeNeighborRendering`，默认关）打开时不生效——
+  那条路径会早退、不经过本包挂钩的邻图收集器。
+
+### 8. 过缝不闪（`Source/Patches/Patches_DormancyVisibleRing.cs`）
 
 - **可见邻图不休眠**：给 `SeamlessDormancyManager.Sleep` 加 Prefix，当前图的直接邻图拒绝休眠，
   改用本体降频入口 `SeamlessTickThrottle.Throttle` 冻结（画面留得住、模拟照样省 CPU）。
@@ -140,14 +159,14 @@ RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExod
 - **靠近接缝提前解冻对端**：玩家 pawn 距边界 ≤12 格时，把那个方向的邻图从降频里解出来，
   并补唤醒它自己的休眠邻圈——避免"到空图才闪、回有 pawn 的图不闪"的不对称。
 
-### 8. 家园一圈保活（`Source/Patches/Patches_HomeRingKeepAlive.cs`）
+### 9. 家园一圈保活（`Source/Patches/Patches_HomeRingKeepAlive.cs`）
 
 本体距离源只有 `HasPlayerPawn`。唯一的 pawn 死后源集合为空 → 全部地图按"无穷远"处理 →
 家园周围那圈遮虚空的地块图被**滚动删除**（不可逆），玩家眼前变黑。本包拦截
 `SeamlessTileManager.RemoveRollingMap`：与家园 / 当前地图世界相邻的 `MapParent_SeamlessTile` 不参与滚动删除
 （仍可休眠）。原生家族（据点/营地/战场）的删除语义完全交回本体。
 
-### 9. 汉化
+### 10. 汉化
 
 `Languages/ChineseSimplified/DefInjected/` 给本体可见 Def 补中文；`MapParent_SeamlessTile.Label` 在 C# 里硬编码，
 DefInjected 改不到，所以另有 `Patches_LabelOverride.cs`（getter Postfix → Keyed 词条）。
@@ -165,6 +184,7 @@ DefInjected 改不到，所以另有 `Patches_LabelOverride.cs`（getter Postfix
 | `SectionLayer_Terrain.Regenerate` | Prefix + Postfix（手动绑定） | 接缝 void 垫底（成对绑定，Prefix 写 / Postfix 还原） | `seamBakeEnabled` |
 | `SectionLayer_Terrain.Regenerate` | Postfix（手动绑定） | 实验：禁掉 void 格的 `MatBases.ShadowMask` 子网格 | `hideHoleShadow`（默认关） |
 | `SectionLayer_LightingOverlay.Regenerate` | Postfix（手动绑定） | 实验：丢掉重心落在 void 格的三角形 | `hideVoidLighting`（默认关） |
+| `SeamlessTileRenderer.CollectSkyTintRects` | Postfix | 在 RE 收集末尾追加"没人画到"的格子的补画命令 | `viewBackdropEnabled` |
 | `SeamlessDormancyManager.Sleep` | Prefix | 可见邻图拒绝休眠（改降频冻结） | `keepVisibleRingAwake` |
 | `SeamlessTileManager.RemoveRollingMap` | Prefix | 家园一圈禁止滚动删除 | `keepHomeRingAlive` |
 | `SeamlessCameraFocus.TryAutoFocusOnArrival` | Prefix/Postfix | 到图自动聚焦的镜头漂移修正 | 总开关 |
@@ -196,6 +216,7 @@ DefInjected 改不到，所以另有 `Patches_LabelOverride.cs`（getter Postfix
 | 隐藏无人的地图分组 | 开 | 殖民者栏不再为无人图留空框 |
 | 正在看的空图也一起隐藏 | 开 | 只在上一项生效时追加；关掉后当前图始终保留（v1.0.0 口径） |
 | 接缝 void 垫底 | 开 | 修接缝黑带/亮线；可关掉做性能 A/B |
+| 视野空洞补画 | 开 | 顶点处 1–2 格谁都不画的空洞补一块地形 quad；RE 原生邻图渲染下不生效 |
 | 自动加载环数 | 1（0–5） | 围绕有效地图预生成几圈空白图；逐圈推进 |
 | 规范化邻居偏移 | 关 | 接管本体邻居偏移取整，保证双向一致（属于接管本体行为，故默认关） |
 | 实验：虚空暗影 quad | 关 | 实测有时让整片视野变黑，原因未定 |
