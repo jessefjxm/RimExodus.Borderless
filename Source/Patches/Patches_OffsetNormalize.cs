@@ -25,6 +25,7 @@ namespace RimExodusBorderless
         internal static bool Prefix(Map sourceMap, Vector3 sourceLocal, Map destinationMap, ref bool __result,
             ref Vector3 projected)
         {
+            if (!BorderlessSettings.MasterEnabled) return true;
             if (BorderlessMod.Settings?.normalizeNeighborOffsets != true) return true;
             if (sourceMap == null || destinationMap == null || sourceMap == destinationMap) return true;
             if (!cache.TryGetValue(Key(sourceMap, destinationMap), out var delta)) return true;
@@ -36,6 +37,7 @@ namespace RimExodusBorderless
         internal static void Postfix(Map sourceMap, Vector3 sourceLocal, Map destinationMap, bool __result,
             Vector3 projected)
         {
+            if (!BorderlessSettings.MasterEnabled) return;
             if (!__result || BorderlessMod.Settings?.normalizeNeighborOffsets != true) return;
             if (sourceMap == null || destinationMap == null || sourceMap == destinationMap) return;
             var key = Key(sourceMap, destinationMap);

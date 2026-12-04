@@ -6,99 +6,115 @@ using Verse;
 namespace RimExodusBorderless
 {
     /// <summary>
-    /// 焦点跟着镜头走（用户定夺 2026-11-29）：镜头中心落进另一张**有效地图**的方框时，把 CurrentMap
-    /// 切过去，并把镜头平移到新地图坐标系里的同一世界位置。
+    /// 焦点跟着镜头走（2026-12-04 移植自 RimExodus 分支；规则按用户 2026-12-04 定稿）。
     ///
-    /// 为什么这样就不漏黑：RimExodus 只画**当前地图**的一圈邻图。镜头在 A 图里推到 B 图深处时，
-    /// 视野外侧压着"B 的邻图"，那不是 A 的邻图，不会被画（见 SeamlessTileRenderer 只收直接邻居）。
-    /// 切到 B 之后，这一圈就变成 B 的邻图，立刻有东西可画——黑色自然消失，不需要改主 mod 的渲染。
+    /// 连续摄像头允许镜头中心越过当前地图边界。RimExodus 只画**当前地图**的一圈邻图：
+    /// 镜头在 A 图里推到 B 图深处时，视野外侧压着的是"B 的邻图"，那不是 A 的邻图，不会被画。
+    /// 把 CurrentMap 切到 B 之后，这一圈就变成 B 的邻图，画面立刻有东西可画——黑色自然消失，
+    /// 不需要改渲染层。
     ///
-    /// 只在两张图都是有效地图（有玩家单位/家园/居住区）之间切换；镜头中心必须进入对方方框内 6 格以上
-    /// （迟滞），避免贴着边界来回跳图。
+    /// 三条规则：
+    /// - 2.1 镜头移动、中心进入**有效地图** ⇒ 强制切到有效地图（有效→有效、无效→有效都一样）；
+    /// - 2.2 玩家**点击**无效地图里的 tile/实体切过去的焦点，此时 2.1 不生效，直到镜头中心离开那张
+    ///       无效图的方框（玩家正在观察它）；
+    /// - 2.3 在无效地图内移动、没进入有效地图 ⇒ 不切。
+    ///
+    /// 判定 2.2 的边界：地图不是被我们自己切走的、且落在无效图上 ⇒ 玩家点入。
+    /// 另有 10 帧静默期 + 90 帧回切冷却：两张相邻图的方框有大块重叠，没有冷却会在重叠区里来回弹。
+    ///
+    /// 调用时点：`Game.UpdatePlay` 前缀（帧起点）。RimExodus Framework 在帧后半冻结"本帧宿主"，
+    /// 放在帧起点则本帧的计划、宿主与相机从第一帧起就一致；放在 tick 中间切图会白花一帧。
     /// </summary>
-    [HarmonyPatch(typeof(CameraDriver), nameof(CameraDriver.Update))]
-    internal static class Patch_CameraFocusFollow
+    internal static class CameraFocusFollow
     {
-        private static int lastLogTick = -1000;
+        /// <summary>切图后的静默期：任何来源刚切完图，这段时间内不再自动切（防同帧反复）。</summary>
+        private const int SuppressFrames = 10;
 
-        /// <summary>
-        /// 切图后的静默期：任何来源（本补丁、主 mod 过缝、测试钩子）刚切完图，30 帧内不再改 CurrentMap。
-        /// 否则"镜头中心落在重叠区"会让焦点在两张图之间来回弹——每次弹都是一次切图，
-        /// 也就是每弹一次闪一帧（2026-11-29 实测：camtest 切到 map4 后立刻被弹回 map0，
-        /// 渲染探针里 map4 的渲染器一次都没被调用）。
-        /// </summary>
-        private static int suppressUntilFrame;
-
-        /// <summary>回切冷却：刚离开的图在 N 帧内不再被自动切回（pawn 过缝后镜头停在缝上时会触发回切，
-        /// 回切 = 再切一次图 = 用户看到的"过缝闪一下"）。</summary>
-        private static int lastFromMapId = -1;
-        private static int noReturnUntilFrame;
+        /// <summary>回切冷却：刚离开的图在 N 帧内不再被自动切回（pawn 过缝后镜头停在缝上时防"过缝闪一下"）。</summary>
         private const int NoReturnFrames = 90;
 
-        internal static void SuppressFor(int frames = 10)
+        private static int suppressUntilFrame;
+        private static int lastFromMapId = -1;
+        private static int noReturnUntilFrame;
+        private static int lastLogTick = -1000;
+
+        /// <summary>上一帧看到的当前地图（识别"地图是被别人切走的" = 玩家点击切换）。</summary>
+        private static int lastSeenMapId = -1;
+
+        /// <summary>焦点是玩家点击切进无效图的：在镜头中心离开那张图的方框之前，规则 2.1 不生效。</summary>
+        private static bool manualFocus;
+
+        internal static void Tick()
         {
-            suppressUntilFrame = UnityEngine.Time.frameCount + frames;
-        }
-
-        /// <summary>
-        /// 跨图偏移记忆（2026-11-29 用户实测：同一张图从两侧看坐标差 1 格——主 mod 的邻居偏移是
-        /// 按方向各自取整的，`A→B` 与 `B→A` 不一定严格相反）。这里把每一次**实际切图**用到的偏移
-        /// 记下来（含反向），下次同方向往返直接复用，保证镜头来回切换不会漂 1 格。
-        /// </summary>
-        private static readonly System.Collections.Generic.Dictionary<long, Vector3> pairOffset
-            = new System.Collections.Generic.Dictionary<long, Vector3>();
-
-        private static long PairKey(int from, int to) => ((long)from << 32) | (uint)to;
-
-        private static void Postfix(CameraDriver __instance)
-        {
-            if (__instance == null || Current.Game == null) return;
-            if (UnityEngine.Time.frameCount < suppressUntilFrame) return;
+            if (!BorderlessSettings.MasterEnabled) return;
             if (!CameraRange.Enabled || !CameraPan.Ready) return;
+            if (Current.Game == null) return;
+            if (Time.frameCount < suppressUntilFrame) return;
             var current = Find.CurrentMap;
             if (current == null || current.Disposed) return;
 
-            var pos = CameraPan.RootPosition(__instance);
-            if (!CameraRange.TryFindValidMapAt(pos, current, out var target)) return;
-            if (target == null || target == current) return;
+            var effectiveNow = BorderlessAutoNeighborLoader.IsEffectiveMap(current);
+            if (lastSeenMapId != current.uniqueID)
+            {
+                var switchedByUs = Time.frameCount < suppressUntilFrame;
+                lastSeenMapId = current.uniqueID;
+                manualFocus = !switchedByUs && !effectiveNow;
+            }
+            else if (effectiveNow)
+            {
+                manualFocus = false;
+            }
 
-            if (target.uniqueID == lastFromMapId && UnityEngine.Time.frameCount < noReturnUntilFrame)
+            if (manualFocus)
+            {
+                var driverForBox = Find.CameraDriver;
+                if (driverForBox == null) return;
+                var p = CameraPan.RootPosition(driverForBox);
+                const float keep = 4f;
+                if (p.x >= -keep && p.x <= current.Size.x + keep
+                    && p.z >= -keep && p.z <= current.Size.z + keep)
+                    return; // 2.2 / 2.3：还在这张无效图里
+                manualFocus = false; // 离开方框 ⇒ 放行规则 2.1
+            }
+
+            // 目标侧仍只认有效地图（TryFindValidMapAt 内部过滤），无效图永远不会被自动切进去。
+            var driver = Find.CameraDriver;
+            if (driver == null) return;
+
+            var pos = CameraPan.RootPosition(driver);
+            if (!CameraRange.TryFindValidMapAt(pos, current, out var target) || target == null || target == current)
                 return;
+            if (target.uniqueID == lastFromMapId && Time.frameCount < noReturnUntilFrame) return;
+            if (!SeamlessViewProjection.TryProject(current, pos, target, out var projected)) return;
 
-            var key = PairKey(current.uniqueID, target.uniqueID);
-            Vector3 delta;
-            if (pairOffset.TryGetValue(key, out var remembered))
-            {
-                delta = remembered;
-            }
-            else
-            {
-                if (!SeamlessViewProjection.TryProject(current,
-                        new IntVec3(Mathf.RoundToInt(pos.x), 0, Mathf.RoundToInt(pos.z)), target, out var projected))
-                    return;
-                delta = new Vector3(projected.x, 0f, projected.z) - new Vector3(pos.x, 0f, pos.z);
-                pairOffset[key] = delta;
-                pairOffset[PairKey(target.uniqueID, current.uniqueID)] = -delta;
-            }
-
-            var newPos = new Vector3(pos.x + delta.x, 0f, pos.z + delta.z);
-            var size = __instance.RootSize;
-            var oldId = current.uniqueID;
-            SuppressFor(10);
+            var size = driver.RootSize;
+            var newPos = new Vector3(projected.x, 0f, projected.z);
+            suppressUntilFrame = Time.frameCount + SuppressFrames;
             lastFromMapId = current.uniqueID;
-            noReturnUntilFrame = UnityEngine.Time.frameCount + NoReturnFrames;
+            noReturnUntilFrame = Time.frameCount + NoReturnFrames;
+
+            // 走原版 setter：它负责休眠唤醒、殖民者栏刷新、地图 UI 通知等一整套切图语义。
+            // 原生相机位置随后覆盖为"同一世界位置在新图坐标系里的坐标"。
             Current.Game.CurrentMap = target;
-            __instance.SetRootPosAndSize(newPos, size);
-            CameraPan.ApplyToTransform(__instance);
+            driver.SetRootPosAndSize(newPos, size);
+            CameraPan.ApplyToTransform(driver);
             CameraPan.InvalidateViewRect();
 
             if (CameraRange.ProbeEnabled && Find.TickManager != null
-                && Find.TickManager.TicksGame - lastLogTick > 120)
+                && Find.TickManager.TicksGame - lastLogTick >= 120)
             {
                 lastLogTick = Find.TickManager.TicksGame;
-                Log.Message("[RimExodus.Borderless] focus follow: map " + oldId + " -> " + target.uniqueID
-                    + " pos=(" + newPos.x.ToString("F0") + "," + newPos.z.ToString("F0") + ")");
+                Log.Message("[RimExodus.Borderless] camera focus follows the view: map " + current.uniqueID
+                    + " -> " + target.uniqueID + " at (" + newPos.x.ToString("F0") + ","
+                    + newPos.z.ToString("F0") + ").");
             }
         }
+    }
+
+    /// <summary>帧起点调用 <see cref="CameraFocusFollow.Tick"/>（早于 REF 冻结本帧宿主）。</summary>
+    [HarmonyPatch(typeof(Game), nameof(Game.UpdatePlay))]
+    internal static class Patch_UpdatePlay_CameraFocusFollow
+    {
+        private static void Prefix() => CameraFocusFollow.Tick();
     }
 }

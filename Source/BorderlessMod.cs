@@ -1,5 +1,9 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using HarmonyLib;
+using RimExodus;
 using UnityEngine;
 using Verse;
 
@@ -9,12 +13,16 @@ namespace RimExodusBorderless
     /// RimExodus Borderless — 无边世界。RimExodus 的配套扩展包：只走主 mod 的公开接口 + 本包自己的
     /// Harmony 补丁，不修改主 mod 的任何代码或资源。
     ///
-    /// 功能（前两项常开，第三项在设置里）：
+    /// 功能（全部受 <see cref="BorderlessSettings.endlessWorldEnabled"/> 总开关门控）：
     /// ① 自动生成周边地图：<see cref="BorderlessAutoNeighborLoader"/>（GameComponent）。
     /// ② 地图栏隐藏无人图：<see cref="Patch_ColonistBar_CheckRecacheEntries"/>。
     /// ③ 连续摄像头：<see cref="CameraRange"/> + <see cref="Patches_CameraDriver"/>。
     /// ④ 接缝扣留（可关）：<see cref="Patch_SeamExitHold"/>。
+    /// ⑤ 接缝渲染修复（2026-12 移植）：接缝 void 垫底 / 空洞暗影 / void 光照层。
     /// 另外附带 RimExodus 世界对象的简体中文词条（见 Languages/ChineseSimplified/DefInjected）。
+    ///
+    /// 2026-12-04：RimExodus 分支 `feature/endless-view` 被上游拒绝后，把它相对 Borderless v1.0.0 的
+    /// 改动全部搬回本包；上游不再需要任何改动即可配合本包工作。
     /// </summary>
     public class BorderlessMod : Mod
     {
@@ -26,34 +34,127 @@ namespace RimExodusBorderless
         {
             Settings = GetSettings<BorderlessSettings>();
             var harmony = new Harmony(HarmonyId);
-            harmony.PatchAll();
-            // 规范化邻居偏移：TryProject 的 Vector3 重载带 `out`，没法用特性绑定，手动挂。
+
+            // 不要用 `harmony.PatchAll()`：它在某个类绑定失败（歧义重载/目标缺失）时会抛异常并把
+            // 后面的类整段跳过，整个构造函数也就此中断——本包其余手动绑定、日志、设置都不会执行。
+            // 2026-12-04 RimExodus 侧在 132-mod 环境实测过这个失败模式（接缝补丁从未绑定）。
             try
             {
-                var target = AccessTools.Method(typeof(RimExodus.SeamlessViewProjection), "TryProject",
-                    new[] { typeof(Map), typeof(UnityEngine.Vector3), typeof(Map), typeof(UnityEngine.Vector3).MakeByRefType() });
-                if (target != null)
-                {
-                    harmony.Patch(target,
-                        new HarmonyMethod(AccessTools.Method(typeof(Patch_OffsetNormalize_Vector3), "Prefix")),
-                        new HarmonyMethod(AccessTools.Method(typeof(Patch_OffsetNormalize_Vector3), "Postfix")));
-                }
-                else
-                {
-                    Log.Warning("[RimExodus.Borderless] TryProject(Vector3) not found; offset normalization unavailable.");
-                }
+                PatchAllResilient(harmony);
             }
-            catch (System.Exception ex)
+            catch (Exception ex)
             {
-                Log.Warning("[RimExodus.Borderless] offset normalization patch failed: " + ex.Message);
+                Log.Error("[RimExodus.Borderless] patch registration failed (continuing): " + ex);
             }
-            FrameProbe.RegisterCaptureProbe(harmony);
+
+            RegisterManualPatches(harmony);
             Patch_CrossMapMeleeGuard.Install(harmony);
             Patch_SpecialTreesSeamlessGuard.Install(harmony);
-            Log.Message("[RimExodus.Borderless] build=switchrepair-v15 freezeForce=" + ScreenFreeze.ForceEnabled
-                + " freezeFrames=" + ScreenFreeze.FreezeFrames + " dump=" + ScreenFreeze.DumpEnabled);
+
+            Log.Message("[RimExodus.Borderless] build=backport-1.1.0");
             Log.Message("[RimExodus.Borderless] loaded. GetPatchedMethods: "
                 + harmony.GetPatchedMethods().Count() + " methods.");
+        }
+
+        /// <summary>
+        /// 逐类绑定 <c>[HarmonyPatch]</c> 类，单个类失败只记 Warning，不影响其余类与构造器后续步骤。
+        /// 成功/失败的数量与失败类名会打一行日志，便于实机核对"补丁到底有没有挂上"。
+        /// </summary>
+        private static void PatchAllResilient(Harmony harmony)
+        {
+            var bound = 0;
+            var failed = new List<string>();
+            Type[] types;
+            try
+            {
+                types = typeof(BorderlessMod).Assembly.GetTypes();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("[RimExodus.Borderless] could not enumerate patch classes: " + ex);
+                return;
+            }
+
+            foreach (var type in types)
+            {
+                try
+                {
+                    if (type.GetCustomAttributes(typeof(HarmonyPatch), true).Length == 0) continue;
+                    harmony.CreateClassProcessor(type).Patch();
+                    bound++;
+                }
+                catch (Exception ex)
+                {
+                    failed.Add(type.Name + " (" + ex.GetType().Name + ": " + ex.Message + ")");
+                }
+            }
+
+            Log.Warning("[RimExodus.Borderless] harmony patches: " + bound + " classes bound, " + failed.Count
+                + " failed"
+                + (failed.Count > 0
+                    ? "; first failures: " + string.Join(" | ", failed.GetRange(0, Math.Min(5, failed.Count)))
+                    : string.Empty));
+        }
+
+        /// <summary>
+        /// 不能用 <c>[HarmonyPatch]</c> 特性表达（带 <c>out</c> 参数 / 需要按设置决定是否绑定）的补丁。
+        /// 每个都单独 try/catch：一个目标找不到不影响其它补丁。
+        /// </summary>
+        internal static void RegisterManualPatches(Harmony harmony)
+        {
+            // 规范化邻居偏移：TryProject 的 Vector3 重载带 `out`，没法用特性绑定。
+            TryBind(harmony, "SeamlessViewProjection.TryProject(Vector3)",
+                () => AccessTools.Method(typeof(SeamlessViewProjection), "TryProject",
+                    new[] { typeof(Map), typeof(Vector3), typeof(Map), typeof(Vector3).MakeByRefType() }),
+                typeof(Patch_OffsetNormalize_Vector3), "Prefix", "Postfix");
+
+            // 接缝 void 垫底（2026-12-03 修黑带/白线）。Prefix 临时写 topGrid、Postfix 立即还原，
+            // 所以必须成对绑定；只绑一半会留下被改写的地形。
+            TryBind(harmony, "SectionLayer_Terrain.Regenerate (seam bake)",
+                () => AccessTools.Method(typeof(SectionLayer_Terrain), nameof(SectionLayer_Terrain.Regenerate)),
+                typeof(Patch_SeamGapBake), "Prefix", "Postfix");
+
+            // 空洞地形上的 MatBases.ShadowMask 暗影 quad（默认关，开关在入口判）。
+            TryBind(harmony, "SectionLayer_Terrain.Regenerate (hide hole shadow)",
+                () => AccessTools.Method(typeof(SectionLayer_Terrain), nameof(SectionLayer_Terrain.Regenerate)),
+                typeof(Patch_HideHoleShadow), null, "Postfix");
+
+            // 空洞地形上的光照覆盖层 quad（默认关）。
+            TryBind(harmony, "SectionLayer_LightingOverlay.Regenerate (hide void lighting)",
+                () => AccessTools.Method(typeof(SectionLayer_LightingOverlay), nameof(SectionLayer_LightingOverlay.Regenerate)),
+                typeof(Patch_HideVoidLighting), null, "Postfix");
+        }
+
+        /// <summary>绑定一个补丁类的方法；目标/方法缺失只记一条 Warning，安全降级 = 原版行为。</summary>
+        private static void TryBind(Harmony harmony, string label, Func<MethodInfo> targetFactory,
+            Type patchClass, string prefixName, string postfixName)
+        {
+            try
+            {
+                var target = targetFactory();
+                if (target == null)
+                {
+                    Log.Warning("[RimExodus.Borderless] manual patch target not found: " + label);
+                    return;
+                }
+
+                var prefix = prefixName != null ? AccessTools.Method(patchClass, prefixName) : null;
+                var postfix = postfixName != null ? AccessTools.Method(patchClass, postfixName) : null;
+                if (prefix == null && postfix == null)
+                {
+                    Log.Warning("[RimExodus.Borderless] manual patch methods missing: " + label);
+                    return;
+                }
+
+                harmony.Patch(target,
+                    prefix != null ? new HarmonyMethod(prefix) : null,
+                    postfix != null ? new HarmonyMethod(postfix) : null);
+                Log.Message("[RimExodus.Borderless] manual patch bound: " + label);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning("[RimExodus.Borderless] manual patch failed (" + label + "): " + ex.Message);
+            }
         }
 
         public override string SettingsCategory() => "RimExodus Borderless";
@@ -62,36 +163,70 @@ namespace RimExodusBorderless
         {
             var listing = new Listing_Standard();
             listing.Begin(inRect);
-            var tmp = Settings.holdPawnAtSeam;
-            listing.CheckboxLabeled("RimExodusBorderless_SettingsHoldPawnLabel".Translate(), ref tmp,
-                "RimExodusBorderless_SettingsHoldPawnTip".Translate());
-            if (tmp != Settings.holdPawnAtSeam) Settings.holdPawnAtSeam = tmp;
+
+            // 总开关：一键回到原版。关掉后下面的功能全部不生效（值保留，重开即恢复）。
+            var master = Settings.endlessWorldEnabled;
+            listing.CheckboxLabeled("RimExodusBorderless_SettingsMasterLabel".Translate(), ref master,
+                "RimExodusBorderless_SettingsMasterTip".Translate());
+            if (master != Settings.endlessWorldEnabled) Settings.endlessWorldEnabled = master;
+            if (!Settings.endlessWorldEnabled)
+            {
+                listing.Label("RimExodusBorderless_SettingsMasterOff".Translate());
+            }
             listing.Gap(6f);
-            var tmpCrossMapMelee = Settings.blockCrossMapMeleeFallback;
-            listing.CheckboxLabeled("RimExodusBorderless_SettingsBlockCrossMapMeleeLabel".Translate(), ref tmpCrossMapMelee,
-                "RimExodusBorderless_SettingsBlockCrossMapMeleeTip".Translate());
-            if (tmpCrossMapMelee != Settings.blockCrossMapMeleeFallback) Settings.blockCrossMapMeleeFallback = tmpCrossMapMelee;
-            listing.Gap(6f);
-            var tmpSpecialTrees = Settings.skipSpecialTreesOnSeamlessMaps;
-            listing.CheckboxLabeled("RimExodusBorderless_SettingsSkipSpecialTreesLabel".Translate(), ref tmpSpecialTrees,
-                "RimExodusBorderless_SettingsSkipSpecialTreesTip".Translate());
-            if (tmpSpecialTrees != Settings.skipSpecialTreesOnSeamlessMaps) Settings.skipSpecialTreesOnSeamlessMaps = tmpSpecialTrees;
-            listing.Gap(6f);
-            var tmpRepair = Settings.repairMidFrameSwitch;
-            listing.CheckboxLabeled("RimExodusBorderless_SettingsRepairMidFrameLabel".Translate(), ref tmpRepair,
-                "RimExodusBorderless_SettingsRepairMidFrameTip".Translate());
-            if (tmpRepair != Settings.repairMidFrameSwitch) Settings.repairMidFrameSwitch = tmpRepair;
-            listing.Gap(6f);
-            var tmpFocus = Settings.focusSwitchCamera;
-            listing.CheckboxLabeled("RimExodusBorderless_SettingsFocusSwitchCameraLabel".Translate(), ref tmpFocus,
-                "RimExodusBorderless_SettingsFocusSwitchCameraTip".Translate());
-            if (tmpFocus != Settings.focusSwitchCamera) Settings.focusSwitchCamera = tmpFocus;
-            listing.Gap(6f);
-            var tmpRing = Settings.keepVisibleRingAwake;
-            listing.CheckboxLabeled("RimExodusBorderless_SettingsKeepRingLabel".Translate(), ref tmpRing,
-                "RimExodusBorderless_SettingsKeepRingTip".Translate());
-            if (tmpRing != Settings.keepVisibleRingAwake) Settings.keepVisibleRingAwake = tmpRing;
-            listing.Gap(6f);
+            // 变灰区域从总开关**下面**开始：总开关本身必须保持可点，否则关掉后再也打不开。
+            var disabledTop = listing.CurHeight;
+
+            var previousEnabled = GUI.enabled;
+            var previousColor = GUI.color;
+            GUI.enabled = Settings.endlessWorldEnabled;
+            GUI.color = Settings.endlessWorldEnabled ? Color.white : new Color(1f, 1f, 1f, 0.45f);
+
+            CheckRow(listing, "RimExodusBorderless_SettingsContinuousCameraLabel",
+                "RimExodusBorderless_SettingsContinuousCameraTip",
+                v => Settings.continuousCamera = v, Settings.continuousCamera);
+            CheckRow(listing, "RimExodusBorderless_SettingsHoldPawnLabel",
+                "RimExodusBorderless_SettingsHoldPawnTip",
+                v => Settings.holdPawnAtSeam = v, Settings.holdPawnAtSeam);
+            CheckRow(listing, "RimExodusBorderless_SettingsBlockCrossMapMeleeLabel",
+                "RimExodusBorderless_SettingsBlockCrossMapMeleeTip",
+                v => Settings.blockCrossMapMeleeFallback = v, Settings.blockCrossMapMeleeFallback);
+            CheckRow(listing, "RimExodusBorderless_SettingsSkipSpecialTreesLabel",
+                "RimExodusBorderless_SettingsSkipSpecialTreesTip",
+                v => Settings.skipSpecialTreesOnSeamlessMaps = v, Settings.skipSpecialTreesOnSeamlessMaps);
+            CheckRow(listing, "RimExodusBorderless_SettingsFocusSwitchCameraLabel",
+                "RimExodusBorderless_SettingsFocusSwitchCameraTip",
+                v => Settings.focusSwitchCamera = v, Settings.focusSwitchCamera);
+            CheckRow(listing, "RimExodusBorderless_SettingsKeepRingLabel",
+                "RimExodusBorderless_SettingsKeepRingTip",
+                v => Settings.keepVisibleRingAwake = v, Settings.keepVisibleRingAwake);
+            CheckRow(listing, "RimExodusBorderless_SettingsKeepHomeRingLabel",
+                "RimExodusBorderless_SettingsKeepHomeRingTip",
+                v => Settings.keepHomeRingAlive = v, Settings.keepHomeRingAlive);
+            CheckRow(listing, "RimExodusBorderless_SettingsHideEmptyMapsLabel",
+                "RimExodusBorderless_SettingsHideEmptyMapsTip",
+                v =>
+                {
+                    Settings.hideEmptyMapGroups = v;
+                    Find.ColonistBar?.MarkColonistsDirty();
+                }, Settings.hideEmptyMapGroups);
+            CheckRow(listing, "RimExodusBorderless_SettingsHideEmptyCurrentLabel",
+                "RimExodusBorderless_SettingsHideEmptyCurrentTip",
+                v =>
+                {
+                    Settings.hideCurrentEmptyMapGroup = v;
+                    Find.ColonistBar?.MarkColonistsDirty();
+                }, Settings.hideCurrentEmptyMapGroup);
+            CheckRow(listing, "RimExodusBorderless_SettingsSeamBakeLabel",
+                "RimExodusBorderless_SettingsSeamBakeTip",
+                v => Settings.seamBakeEnabled = v, Settings.seamBakeEnabled);
+            CheckRow(listing, "RimExodusBorderless_SettingsHideHoleShadowLabel",
+                "RimExodusBorderless_SettingsHideHoleShadowTip",
+                v => Settings.hideHoleShadow = v, Settings.hideHoleShadow);
+            CheckRow(listing, "RimExodusBorderless_SettingsHideVoidLightingLabel",
+                "RimExodusBorderless_SettingsHideVoidLightingTip",
+                v => Settings.hideVoidLighting = v, Settings.hideVoidLighting);
+
             listing.Label("RimExodusBorderless_SettingsAutoLoadRingLabel".Translate(Settings.autoLoadRing));
             var ringRow = listing.GetRect(30f);
             for (var i = 0; i <= 5; i++)
@@ -102,24 +237,32 @@ namespace RimExodusBorderless
                     Settings.autoLoadRing = i;
             }
             listing.Gap(6f);
-            listing.Gap(6f);
-            var tmpCoverage = Settings.clampCameraToCoverage;
-            listing.CheckboxLabeled("RimExodusBorderless_SettingsCoverageLabel".Translate(), ref tmpCoverage,
-                "RimExodusBorderless_SettingsCoverageTip".Translate());
-            if (tmpCoverage != Settings.clampCameraToCoverage) Settings.clampCameraToCoverage = tmpCoverage;
-            listing.Gap(6f);
-            var tmpHomeRing = Settings.keepHomeRingAlive;
-            listing.CheckboxLabeled("RimExodusBorderless_SettingsKeepHomeRingLabel".Translate(), ref tmpHomeRing,
-                "RimExodusBorderless_SettingsKeepHomeRingTip".Translate());
-            if (tmpHomeRing != Settings.keepHomeRingAlive) Settings.keepHomeRingAlive = tmpHomeRing;
-            listing.Gap(6f);
-            var tmpNorm = Settings.normalizeNeighborOffsets;
-            listing.CheckboxLabeled("RimExodusBorderless_SettingsNormalizeOffsetsLabel".Translate(), ref tmpNorm,
-                "RimExodusBorderless_SettingsNormalizeOffsetsTip".Translate());
-            if (tmpNorm != Settings.normalizeNeighborOffsets) Settings.normalizeNeighborOffsets = tmpNorm;
+
+            CheckRow(listing, "RimExodusBorderless_SettingsNormalizeOffsetsLabel",
+                "RimExodusBorderless_SettingsNormalizeOffsetsTip",
+                v => Settings.normalizeNeighborOffsets = v, Settings.normalizeNeighborOffsets);
+
+            GUI.color = previousColor;
+            GUI.enabled = previousEnabled;
+
+            if (!Settings.endlessWorldEnabled)
+            {
+                // 与 RimExodus 侧同一观感：勾选贴图不跟随 GUI.color，再蒙一层薄暗让整页看起来是禁用的。
+                Widgets.DrawBoxSolid(new Rect(0f, disabledTop, inRect.width, listing.CurHeight - disabledTop),
+                    new Color(0f, 0f, 0f, 0.25f));
+            }
+
             listing.Gap(6f);
             listing.Label("RimExodusBorderless_SettingsNote".Translate());
             listing.End();
+        }
+
+        private static void CheckRow(Listing_Standard listing, string labelKey, string tipKey,
+            Action<bool> apply, bool value)
+        {
+            var tmp = value;
+            listing.CheckboxLabeled(labelKey.Translate(), ref tmp, tipKey.Translate());
+            if (tmp != value) apply(tmp);
         }
     }
 }

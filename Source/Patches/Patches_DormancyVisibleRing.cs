@@ -8,12 +8,11 @@ using Verse;
 namespace RimExodusBorderless
 {
     /// <summary>
-    /// 当前图的直接邻图不许休眠（2026-11-30，修"pawn 离开那张图的瞬间半闪"）。
+    /// 当前图的直接邻图不许休眠（2026-11-30，修"pawn 离开那张图的瞬间半闪"；2026-12-04 与 RE 分支对齐）。
     ///
-    /// 【为什么】渲染只画"当前图 + 非休眠直接邻图"（`SeamlessNativeRendering.CollectViews` 与
-    /// `SeamlessTileRenderer` 都按 `SeamlessTileGraph` 的休眠口径过滤）。主 mod 的休眠判据是
-    /// **玩家 pawn 的 BFS 距离**（`d >= sleepHops`，sleepHops 最小 2），跟"当前图是谁"无关。
-    /// 于是这个时序会必然出黑：
+    /// 【为什么】渲染只画"当前图 + 非休眠直接邻图"（`SeamlessTileRenderer` 按 `SeamlessTileGraph` 的休眠
+    /// 口径过滤）。主 mod 的休眠判据是**玩家 pawn 的 BFS 距离**（`d >= sleepHops`，sleepHops 最小 2），
+    /// 跟"当前图是谁"无关。于是这个时序会必然出黑：
     ///   1. 镜头留在地图 A 的边界（玩家在看 pawn 过缝，镜头没动），A 仍是 CurrentMap；
     ///   2. pawn 这一步跨进邻图 B —— 位置变动触发同 tick 的 governor 扫描；
     ///   3. A 的其它邻图（接缝两端的 C/D）相对 pawn 变成距离 2 → 当 tick `Sleep`；
@@ -21,12 +20,17 @@ namespace RimExodusBorderless
     /// 回程方向不闪：回程时同一 tick 内先唤醒再绘制，所以看起来是"每次离开都闪、进入不闪"。
     ///
     /// 【修复】给 `Sleep` 加 Prefix：只要这张图是**当前图的直接邻图**（= 这一帧正在被画），就拒绝休眠，
-    /// 改用主 mod 自己的降频入口把它冻住（`SeamlessTickThrottle.Throttle`，0% 时同样会摘 Thing tick），
-    /// 画面留得住、模拟照样省 CPU。等它不再是当前图的邻图（焦点/镜头挪开），下一次扫描自然睡下去。
+    /// 改用主 mod 自己的降频入口把它冻住（`SeamlessTickThrottle.Throttle`），画面留得住、模拟照样省 CPU。
+    /// 等它不再是当前图的邻图（焦点/镜头挪开），下一次扫描自然睡下去。
+    ///
+    /// 【反向补洞】图已经是休眠状态、随后才变成"当前图的邻图"（镜头挪过去/切图/守卫又把邻圈睡下）：
+    /// 进图时唤醒一次 + 每 60 帧补一次（`EnsureRingAwakePeriodic`）。
     /// </summary>
     internal static class VisibleRingGuard
     {
-        private static bool Enabled => BorderlessMod.Settings == null || BorderlessMod.Settings.keepVisibleRingAwake;
+        private static bool Enabled
+            => BorderlessSettings.MasterEnabled
+               && (BorderlessMod.Settings == null || BorderlessMod.Settings.keepVisibleRingAwake);
 
         /// <summary>map 是否属于"当前图这一帧会画的那一圈"（当前图的非休眠直接邻图）。</summary>
         internal static bool IsVisibleNeighbor(Map map)
@@ -38,6 +42,7 @@ namespace RimExodusBorderless
             try
             {
                 var neighbors = SeamlessTileGraph.GetAllNeighbors(current);
+                if (neighbors == null) return false;
                 for (var i = 0; i < neighbors.Count; i++)
                     if (neighbors[i].map == map) return true;
             }
@@ -45,13 +50,13 @@ namespace RimExodusBorderless
             {
                 // 邻居表读不出来时保守放行主 mod 的休眠，不留半截状态。
             }
+
             return false;
         }
 
         /// <summary>
         /// 反方向补洞（2026-11-30）：图已经是休眠状态、随后才变成"当前图的邻图"（镜头挪过去/切图），
         /// 它不会被画 → 黑。这里把当前图这一圈的休眠图唤醒（手动休眠的尊重不动），再按降频冻结。
-        /// 每 60 帧最多跑一次，切图时立即跑。
         /// </summary>
         internal static void EnsureRingAwake(Map current)
         {
@@ -73,14 +78,32 @@ namespace RimExodusBorderless
                     if (SeamlessDormancyManager.IsManuallyDormant(map)) continue;
                     SeamlessDormancyManager.Wake(map, "visible neighbor of current map (Borderless ring wake)");
                     FreezeInstead(map);
-                    Log.Message("[RimExodus.Borderless] ring wake: map " + map.uniqueID
-                        + " was dormant but is a neighbor of current map " + current.uniqueID);
+                    if (CameraRange.ProbeEnabled)
+                        Log.Message("[RimExodus.Borderless] ring wake: map " + map.uniqueID
+                                    + " was dormant but is a neighbor of current map " + current.uniqueID);
                 }
             }
-            catch (System.Exception ex)
+            catch (Exception ex)
             {
                 Log.ErrorOnce("[RimExodus.Borderless] ring wake failed: " + ex, 0x0B0D6A02);
             }
+        }
+
+        private static int lastRingEnsureFrame = -10000;
+
+        /// <summary>
+        /// 镜头移动时的周期补唤醒（2026-12-04 移植自 RE 的 `EnsureVisibleRingAwake`）：
+        /// 进图那一下已经唤醒过一次；但玩家在空图里把镜头推到边缘、或休眠守卫之后又把邻圈睡下时，
+        /// 只靠"休眠拦截"不够（它只拦新的休眠，叫不醒已经睡下的）。这里每秒最多补唤醒一次。
+        /// </summary>
+        internal static void EnsureRingAwakePeriodic()
+        {
+            if (!Enabled) return;
+            if (Current.Game == null) return;
+            var frame = Time.frameCount;
+            if (frame - lastRingEnsureFrame < 60) return;
+            lastRingEnsureFrame = frame;
+            EnsureRingAwake(Find.CurrentMap);
         }
 
         private static int lastPrewarmTick = -1000;
@@ -88,9 +111,8 @@ namespace RimExodusBorderless
 
         /// <summary>
         /// 把 map 的邻圈里**休眠中的**图唤醒（跳过手动休眠）。用于"即将进入的对端图"：
-        /// 邻图合成在帧前半（UIRootUpdate）按当时的休眠状态建好，pawn 在 tick 里跨过去才触发
-        /// `dist=1` 唤醒——那一帧的合成里就没有这几张图，接缝两侧直接黑一帧（用户 2026-11-30 实测：
-        /// 闪黑时刻与 map 7/8/9 的 SLEEP/WAKE 一一对应）。提前把对端图的邻圈唤醒，合成就带上了。
+        /// 邻图合成在帧前半建好，pawn 在 tick 里跨过去才触发 `dist=1` 唤醒——那一帧的合成里就没有
+        /// 这几张图，接缝两侧直接黑一帧。提前把对端图的邻圈唤醒，合成就带上了。
         /// </summary>
         private static void WakeRingAround(Map map, string why)
         {
@@ -109,15 +131,16 @@ namespace RimExodusBorderless
                     if (!SeamlessDormancyManager.IsDormant(neighbor)) continue;
                     if (SeamlessDormancyManager.IsManuallyDormant(neighbor)) continue;
                     SeamlessDormancyManager.Wake(neighbor, why);
-                    if (Find.TickManager != null && Find.TickManager.TicksGame - lastPrewakeLogTick > 120)
+                    if (CameraRange.ProbeEnabled && Find.TickManager != null
+                        && Find.TickManager.TicksGame - lastPrewakeLogTick > 120)
                     {
                         lastPrewakeLogTick = Find.TickManager.TicksGame;
                         Log.Message("[RimExodus.Borderless] prewake: woke map " + neighbor.uniqueID
-                            + " (neighbor of approach target " + map.uniqueID + ")");
+                                    + " (neighbor of approach target " + map.uniqueID + ")");
                     }
                 }
             }
-            catch (System.Exception ex)
+            catch (Exception ex)
             {
                 Log.ErrorOnce("[RimExodus.Borderless] prewake failed: " + ex.Message, 0x0B0D6A04);
             }
@@ -127,8 +150,8 @@ namespace RimExodusBorderless
         /// 到达前预热（2026-11-30）：玩家 pawn 靠近地图边界时，把**那个方向的邻图**从降频冻结里解出来。
         /// 主 mod 对"没有玩家 pawn 的活跃圈地图"是 0% 冻结（Thing 从 tick 表里摘掉），玩家一脚跨过去时
         /// 才在到达的那一 tick 里整表恢复——重活全压在过缝帧上，正是"到空图才闪、回有 pawn 的图不闪"的
-        /// 不对称来源。提前 30 tick 的节拍把它解冻，到达帧就只剩切图本身。休眠图不在这里处理（见
-        /// <see cref="EnsureRingAwake"/>）。
+        /// 不对称来源。提前把那个方向的邻图解冻，到达帧就只剩切图本身。
+        /// 休眠图不在这里处理（见 <see cref="EnsureRingAwake"/>）。
         /// </summary>
         internal static void PrewarmApproach()
         {
@@ -153,7 +176,8 @@ namespace RimExodusBorderless
                 for (var p = 0; p < pawns.Count && !near; p++)
                 {
                     var cell = pawns[p].Position;
-                    nx = 0f; nz = 0f;
+                    nx = 0f;
+                    nz = 0f;
                     if (cell.x <= Edge) { nx = -1f; near = true; }
                     else if (cell.x >= map.Size.x - 1 - Edge) { nx = 1f; near = true; }
                     if (cell.z <= Edge) { nz = -1f; near = true; }
@@ -164,6 +188,7 @@ namespace RimExodusBorderless
                 System.Collections.Generic.List<SeamlessTileGraph.NeighborInfo> neighbors;
                 try { neighbors = SeamlessTileGraph.GetAllNeighbors(map); }
                 catch { continue; }
+                if (neighbors == null) continue;
                 for (var n = 0; n < neighbors.Count; n++)
                 {
                     var target = neighbors[n].map;
@@ -177,7 +202,7 @@ namespace RimExodusBorderless
                     // 先把"过缝之后才会醒来"的那一圈提前唤醒：合成在 tick 之前建，晚了就黑一帧。
                     WakeRingAround(target, "neighbor of approach target (Borderless prewake)");
                     try { SeamlessTickThrottle.Unthrottle(target, "pawn approaching seam (Borderless prewarm)"); }
-                    catch (System.Exception ex)
+                    catch (Exception ex)
                     {
                         Log.ErrorOnce("[RimExodus.Borderless] prewarm failed: " + ex.Message, 0x0B0D6A03);
                     }
@@ -199,42 +224,6 @@ namespace RimExodusBorderless
         }
     }
 
-    /// <summary>
-    /// 休眠状态变化计数（native 后端据此在帧内重收集渲染计划）+ 现场记录。
-    /// 记录内容：变化的地图是不是"当前图的直接邻图"（= 这一帧会不会被画）、当前图、帧号。
-    /// 用户 2026-11-30 实测闪黑与 map 7/8/9 的 SLEEP/WAKE 一一对应，这一行就是用来把
-    /// "闪黑时刻"和"变化的地图是否可见"对上的。
-    /// </summary>
-    internal static class DormancyEpoch
-    {
-        internal static int Value { get; private set; }
-
-        internal static void Bump(Map map, string kind)
-        {
-            Value++;
-            if (map == null || Current.Game == null) return;
-            try
-            {
-                var current = Find.CurrentMap;
-                var visible = current != null && !current.Disposed
-                              && map != current
-                              && SeamlessTileGraph.AreNeighbors(current, map);
-                Log.Message("[RimExodus.Borderless] dormancy flip: map " + map.uniqueID + " " + kind
-                    + " current=" + (current != null ? current.uniqueID.ToString() : "-")
-                    + " visibleNeighbor=" + visible
-                    + " frame=" + Time.frameCount);
-            }
-            catch { }
-        }
-    }
-
-    /// <summary>唤醒 = 休眠集合变化：让 native 后端在帧内重收集计划/让合成知道要补图。</summary>
-    [HarmonyPatch(typeof(SeamlessDormancyManager), nameof(SeamlessDormancyManager.Wake))]
-    internal static class Patch_Dormancy_WakeEpoch
-    {
-        private static void Postfix(Map map) => DormancyEpoch.Bump(map, "WAKE");
-    }
-
     /// <summary>`SeamlessDormancyManager.Sleep` 的前置拦截：正在被画的邻图改休眠为降频冻结。</summary>
     [HarmonyPatch(typeof(SeamlessDormancyManager), nameof(SeamlessDormancyManager.Sleep),
         new[] { typeof(Map), typeof(string), typeof(bool) })]
@@ -244,27 +233,19 @@ namespace RimExodusBorderless
 
         private static bool Prefix(Map map, string reason, bool manual)
         {
+            if (!BorderlessSettings.MasterEnabled) return true;
             if (manual) return true; // 玩家手动休眠是显式操作，尊重（此时黑边是本人选择的结果）。
-            // 帧中休眠统一延到帧末：这一帧的计划/合成是 tick 之前建的，当帧生效会让绘制与计划不一致。
-            if (FrameRepair.ShouldDeferSleep())
-            {
-                FrameRepair.QueueSleep(map, reason, false);
-                return false;
-            }
-            if (!VisibleRingGuard.IsVisibleNeighbor(map))
-            {
-                DormancyEpoch.Bump(map, "SLEEP");
-                return true;
-            }
+            if (!VisibleRingGuard.IsVisibleNeighbor(map)) return true;
             VisibleRingGuard.FreezeInstead(map);
             if (CameraRange.ProbeEnabled && Find.TickManager != null
                 && Find.TickManager.TicksGame - lastLogTick > 120)
             {
                 lastLogTick = Find.TickManager.TicksGame;
                 Log.Message("[RimExodus.Borderless] dormancy hold: map " + map.uniqueID
-                    + " stays visible (neighbor of current map "
-                    + (Find.CurrentMap != null ? Find.CurrentMap.uniqueID.ToString() : "-") + ") — " + reason);
+                            + " stays visible (neighbor of current map "
+                            + (Find.CurrentMap != null ? Find.CurrentMap.uniqueID.ToString() : "-") + ") — " + reason);
             }
+
             return false;
         }
     }

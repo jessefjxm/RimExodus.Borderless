@@ -1,32 +1,45 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LanguageData>
 
+  <RimExodusBorderless_SettingsMasterLabel>开启无边世界</RimExodusBorderless_SettingsMasterLabel>
+  <RimExodusBorderless_SettingsMasterTip>本包所有功能的总开关。关闭后下面每一项都不生效，且所有补丁在入口处直接放行原版——包括挂原版方法的那几个（地形重建、光照层重建、走出地图离场等）；也就是说，不想用无边世界的玩家不会再被本包改动任何行为。之前的选择会记住，重新打开就原样恢复。默认：开。</RimExodusBorderless_SettingsMasterTip>
+  <RimExodusBorderless_SettingsMasterOff>无边世界已关闭，下面的选项暂不生效。</RimExodusBorderless_SettingsMasterOff>
+
+  <RimExodusBorderless_SettingsContinuousCameraLabel>镜头能一路走向邻图</RimExodusBorderless_SettingsContinuousCameraLabel>
+  <RimExodusBorderless_SettingsContinuousCameraTip>打开后，镜头中心可以在"你真正有立足点的地图"（家园，或图上有你方单位的地图）方框并集内任意移动，而不再被夹在当前地图的 [2, size-2] 内；镜头中心深入邻图足够远时焦点自动跟随过去。关闭后镜头与焦点完全回到原版行为。默认：开。</RimExodusBorderless_SettingsContinuousCameraTip>
+
+  <RimExodusBorderless_SettingsHideEmptyMapsLabel>隐藏没有人的地图分组</RimExodusBorderless_SettingsHideEmptyMapsLabel>
+  <RimExodusBorderless_SettingsHideEmptyMapsTip>打开后，顶部殖民者栏里那些没有你方单位、也不是家园的地图分组会自动收起。地图还在、还能从世界图进去，只是不再占栏位。关闭后回到"每张地图一个分组框"的原版样子。默认：开。</RimExodusBorderless_SettingsHideEmptyMapsTip>
+  <RimExodusBorderless_SettingsHideEmptyCurrentLabel>正在看的空图也一起隐藏</RimExodusBorderless_SettingsHideEmptyCurrentLabel>
+  <RimExodusBorderless_SettingsHideEmptyCurrentTip>只在上面那项生效时追加。打开后，你正在看的空邻图（不是家园、没有你方单位）也不留空分组框——避免点进空邻图先冒一个空框、焦点跟随切走后又消失的闪烁。家园始终保留。关闭后当前正在看的图始终保留分组框（原版口径）。默认：开。</RimExodusBorderless_SettingsHideEmptyCurrentTip>
+
   <RimExodusBorderless_SettingsHoldPawnLabel>走到边境线不会自动组成远行队</RimExodusBorderless_SettingsHoldPawnLabel>
   <RimExodusBorderless_SettingsHoldPawnTip>开启后（默认），玩家单位走到地图边境线时不再被原版"走出地图 = 组/进远行队"的规则踢到大地图，而是停在原地：对端地图还没生成时会顺手把它排进后台生成队列，生成好后正常跨缝走/跨图下令过去即可。\n\n只拦截"走出地图离场"这一条：任务传送门、运输舱、被俘等其它离场路径不受影响；不负责自动续走（跨缝行走由 RimExodus 自己接管）。默认：开。</RimExodusBorderless_SettingsHoldPawnTip>
   <RimExodusBorderless_SettingsBlockCrossMapMeleeLabel>拦截跨图近战兜底（修 "10 jobs in one tick"）</RimExodusBorderless_SettingsBlockCrossMapMeleeLabel>
   <RimExodusBorderless_SettingsBlockCrossMapMeleeTip>RimExodus 的跨图近战会先尝试桥接 Goto；无法桥接时它把目标交回原版，原版仍会生成一个目标在另一张图的 AttackMelee job：近战 JobDriver 跨不过图，同一 tick 反复重选，触发原版 "started 10 jobs in one tick"（洞穴阔步虫刷 183 条 error 就是这个）。开启后（默认），本包只丢弃“非玩家单位的跨图 AttackMelee”这个兜底 job；RimExodus 自己的桥接 Goto、远程跨图射击、玩家的跨图命令都不受影响。默认：开。</RimExodusBorderless_SettingsBlockCrossMapMeleeTip>
   <RimExodusBorderless_SettingsSkipSpecialTreesLabel>跳过无缝图上的特殊树生成（修 "Accessing player start spot"）</RimExodusBorderless_SettingsSkipSpecialTreesLabel>
   <RimExodusBorderless_SettingsSkipSpecialTreesTip>RimExodus 增量生成无缝图时会把 MapGenerator.PlayerStartSpot 置为 Invalid，原版 GenStep_SpecialTrees 仍会为每个候选格读它，触发 "Accessing player start spot before setting it"（新殖民地 1210 条）。开启后（默认），本包只在“无缝图 + 起始点未设置”时跳过这个 genStep；玩家起始图（非无缝/起始点有效）照常生成特殊树。1.6 保守地按无缝图父对象跳过。默认：开。</RimExodusBorderless_SettingsSkipSpecialTreesTip>
-  <RimExodusBorderless_SettingsNote>常开的还有：自动生成周边地图、地图栏隐藏无人图、连续摄像头。</RimExodusBorderless_SettingsNote>
-
-  <RimExodusBorderless_SeamlessTileMapLabel>无缝地块</RimExodusBorderless_SeamlessTileMapLabel>
-
-  <RimExodusBorderless_SettingsRepairMidFrameLabel>修复帧中切图的邻图黑帧（过缝"半闪"）</RimExodusBorderless_SettingsRepairMidFrameLabel>
-  <RimExodusBorderless_SettingsRepairMidFrameTip>RimExodus 每帧只在帧首收集一次"邻图渲染计划"。pawn 过缝、首次到图自动聚焦、跨图选中这类切图发生在帧中间，会让这一帧的计划整批作废：新图之外的画面（也就是你刚离开那张图的方向）黑一帧，就是偶发的"过缝半闪"。\n\n开启后（默认），本包会在这一帧第一次绘制前补收集一次计划，画面当帧就恢复；关掉可用来复现对比。默认：开。</RimExodusBorderless_SettingsRepairMidFrameTip>
   <RimExodusBorderless_SettingsFocusSwitchCameraLabel>切焦点后镜头自动跟到新图（防露黑）</RimExodusBorderless_SettingsFocusSwitchCameraLabel>
   <RimExodusBorderless_SettingsFocusSwitchCameraTip>渲染只画"当前图 + 它的一圈直接邻图"。当镜头停在地图 A 的边界、再从顶部 UI 把焦点切到地图 B 时，围着 A 的那圈图不再被画，而镜头没动，于是边缘露出黑底。\n\n开启后（默认），切图后会检查"当前视野是否仍被会画的图盖住"：盖住就什么都不做（保留 RimExodus 跨图选中不甩镜头的手感），盖不住才把镜头移到新图的记忆位置（同一张图上次离开时的位置，与原版切图一致）。默认：开。</RimExodusBorderless_SettingsFocusSwitchCameraTip>
 
   <RimExodusBorderless_SettingsKeepRingLabel>过缝时保持当前图的邻图不睡觉（防瞬间黑边）</RimExodusBorderless_SettingsKeepRingLabel>
-  <RimExodusBorderless_SettingsKeepRingTip>渲染只画"当前图 + 它的直接邻图"。主 mod 是按"玩家单位离得多远"决定地图休眠的，不看当前图是谁：pawn 一步跨出当前图、镜头还留在原图边界时，原图另外几个邻图会当场变成"距离 2"而休眠——它们在接缝两端填的像素这一帧就黑了，看起来就是"pawn 离开那张图的瞬间一闪"。
-
-开启后（默认），只要一张图还在当前图这一圈里被画，就拒绝它休眠，改为按你的降频设置把它冻结（模拟照样省 CPU，画面不丢）；等镜头挪开、它不再是当前图的邻图，下一次扫描会正常休眠。默认：开。</RimExodusBorderless_SettingsKeepRingTip>
+  <RimExodusBorderless_SettingsKeepRingTip>渲染只画"当前图 + 它的直接邻图"。主 mod 是按"玩家单位离得多远"决定地图休眠的，不看当前图是谁：pawn 一步跨出当前图、镜头还留在原图边界时，原图另外几个邻图会当场变成"距离 2"而休眠——它们在接缝两端填的像素这一帧就黑了，看起来就是"pawn 离开那张图的瞬间一闪"。\n\n开启后（默认），只要一张图还在当前图这一圈里被画，就拒绝它休眠，改为按你的降频设置把它冻结（模拟照样省 CPU，画面不丢）；等镜头挪开、它不再是当前图的邻图，下一次扫描会正常休眠。默认：开。</RimExodusBorderless_SettingsKeepRingTip>
 
   <RimExodusBorderless_SettingsNormalizeOffsetsLabel>规范化邻居偏移（修正两侧差 1 格）</RimExodusBorderless_SettingsNormalizeOffsetsLabel>
   <RimExodusBorderless_SettingsNormalizeOffsetsTip>主 mod 计算"邻居地图相对本图的位置"时按方向各自取整，同一张图从两侧看会差 1 格（A→B 与 B→A 不是严格相反）。开启后本包会记住每一对地图第一次观察到的平移量，反方向一律取相反数，保证从哪边看都一致。\n\n这是接管主 mod 行为，所以默认关闭；开启后已画出来的接缝对齐可能有 1 格的可见变化，建议新档开启。默认：关。</RimExodusBorderless_SettingsNormalizeOffsetsTip>
 
+  <RimExodusBorderless_SettingsSeamBakeLabel>接缝一圈的虚空垫底（修地图边界黑带）</RimExodusBorderless_SettingsSeamBakeLabel>
+  <RimExodusBorderless_SettingsSeamBakeTip>每张无缝图的多边形外都铺着透明的"虚空"地形，什么都不画。当对岸是水面时（水面边缘渐隐、本身透明），镜头清色就会从缝里透出来，成为沿接缝的一条深色带。开启后（默认），本包在地形层烘焙前把"被邻图覆盖到的虚空格"临时写成要垫的地形，让原版按那块材质烘焙，随后立即还原——地形数据、寻路、存档都不受影响。只处理有无缝邻居的地图。\n\n性能 A/B：它在这些图每次重建地形层时都会跑，曾在超远视野下被怀疑拖帧；可关掉对比。默认：开。</RimExodusBorderless_SettingsSeamBakeTip>
+  <RimExodusBorderless_SettingsHideHoleShadowLabel>实验：熄灭虚空格上的暗影 quad</RimExodusBorderless_SettingsHideHoleShadowLabel>
+  <RimExodusBorderless_SettingsHideHoleShadowTip>原版会为每个 dontRender（虚空）格提交一块半透明近黑的 ShadowMask quad，堆在接缝上就是那条暗带。这个实验开关只在无缝地块图上禁用这块子网格。\n\n默认关闭：实测有时不是消除黑带、而是让整片视野变黑，原因未定。除非在帮忙定位，否则保持关闭。默认：关。</RimExodusBorderless_SettingsHideHoleShadowTip>
+  <RimExodusBorderless_SettingsHideVoidLightingLabel>实验：剔掉虚空格上的光照 quad</RimExodusBorderless_SettingsHideVoidLightingLabel>
+  <RimExodusBorderless_SettingsHideVoidLightingTip>光照覆盖层会把整段铺满（含虚空格）；虚空格没有真实地形与发光数据，顶点色算出来近黑，于是整片近黑，地形边缘的加色混合压上去就成了"边界亮线"。这个实验开关只丢掉重心落在虚空格上的三角形，且只在无缝地块图上生效。\n\n实机开/关对比结果有反复，默认关闭。默认：关。</RimExodusBorderless_SettingsHideVoidLightingTip>
+
   <RimExodusBorderless_SettingsAutoLoadRingLabel>自动加载环数（当前 {0} 环；0=不预生成，1=只补一圈）</RimExodusBorderless_SettingsAutoLoadRingLabel>
-  <RimExodusBorderless_SettingsCoverageLabel>自动收缩视野，避免角落黑底</RimExodusBorderless_SettingsCoverageLabel>
-  <RimExodusBorderless_SettingsCoverageTip>镜头视野的四角超出"当前图 + 已加载邻图"时，先尝试把镜头挪回已画区域；挪不动就把缩放收小到刚好盖住（最多收 40%）。高分辨率/超宽屏在地图六边形斜角处容易看到黑角，就是这个开关处理的。</RimExodusBorderless_SettingsCoverageTip>
   <RimExodusBorderless_SettingsKeepHomeRingLabel>家园一圈保活（唯一 pawn 死亡时也不卸载邻图）</RimExodusBorderless_SettingsKeepHomeRingLabel>
-  <RimExodusBorderless_SettingsKeepHomeRingTip>主 mod 按"图上有没有玩家 pawn"决定休眠/删除。唯一的 pawn 死后它会把家园周围那圈遮虚空的地块图删掉，玩家眼前立刻变黑。开启后，与家园/当前地图相邻的地块图不参与滚动删除（仍会休眠，回来时秒恢复）。</RimExodusBorderless_SettingsKeepHomeRingTip>
+  <RimExodusBorderless_SettingsKeepHomeRingTip>主 mod 按"图上有没有玩家 pawn"决定休眠/删除。唯一的 pawn 死后它会把家园周围那圈遮虚空的地块图删掉，玩家眼前立刻变黑。开启后，与家园/当前地图相邻的地块图不参与滚动删除（仍会休眠，回来时秒恢复）。默认：开。</RimExodusBorderless_SettingsKeepHomeRingTip>
+
+  <RimExodusBorderless_SettingsNote>以上各项都还受最上面的总开关门控。自动铺周边地图、连续摄像头、殖民者栏过滤都默认开启，且各有独立开关。</RimExodusBorderless_SettingsNote>
+
+  <RimExodusBorderless_SeamlessTileMapLabel>无缝地块</RimExodusBorderless_SeamlessTileMapLabel>
 </LanguageData>

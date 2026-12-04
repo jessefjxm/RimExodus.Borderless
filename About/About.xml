@@ -5,43 +5,49 @@
   <packageId>RimExodus.Borderless</packageId>
   <description>【核心：视野里永远不会出现黑色虚空——镜头走到哪里，哪里就有地图，世界看起来真的无边无际。】
 RimExodus 本体让单位可以跨过地图边界，但镜头靠近边界、拉远或切焦点时，画面仍会露出没被画出来的黑色虚空。本包把视野覆盖满：没有黑边、没有黑角、没有整屏闪黑，镜头能一路平移过一张又一张地图。
-（由四层保证：①有效地图周围 0–5 圈空白地块提前生成 ②镜头活动范围 = 已加载地图方框并集 ③帧内切图那一帧画面与镜头坐标系对齐、补收集渲染计划 ④视野四角 9 点采样，超出就挪镜头/收视野。）
+（由三层保证：①有效地图周围 0–5 圈空白地块提前生成，逐圈推进 ②镜头活动范围 = 所有有效地图方框的并集，越界即夹回、绝不强制改缩放 ③接缝一圈的虚空格在烘焙时垫上邻图地形，消除沿接缝的黑带/亮线。）
 
 RimExodus（Seamless World）的配套扩展包：不改动主 mod 的任何文件，只用它的公开接口 + Harmony 补丁。
 
+【一个总开关】本包所有功能受「开启无边世界」门控。关掉后每一项都不生效，所有补丁在入口处直接放行原版（包括挂原版方法的那些），不想用无边世界的玩家不会被改动任何行为。之前的选择会记住。
+
 【新增的能力（本体没有）】
-· 自动补周边地图——每张"有效地图"（有玩家单位或玩家家园）周围 0–5 圈（默认 1 圈）的空白地块在后台分帧生成好，不用等 pawn 走到边界。派系基地/任务地点/营地一律跳过，不生成也不唤醒。
-· 连续摄像头——镜头不再被夹在当前地图 250×250 内，可在"当前图 + 已加载邻图"的并集里连续平移。
-· 地图栏隐藏无人图——顶部殖民者栏里"非家园、无玩家单位、非当前图"的分组框隐藏，避免点进遮虚空的无人邻图。
+· 自动补周边地图——每张"有效地图"（有玩家单位或玩家家园）周围 0–5 圈（默认 1 圈）的空白地块在后台逐圈生成好，不用等 pawn 走到边界。派系基地/任务地点/营地一律跳过，不生成也不唤醒。
+· 连续摄像头——镜头不再被夹在当前地图 250×250 内，可在"你真正有立足点的地图"方框并集里连续平移；中心深入邻图足够远时焦点自动跟随。当前图若是没人没家的空邻图，不计入范围。
+· 地图栏隐藏无人图——顶部殖民者栏里"非家园、无玩家单位"的分组框隐藏；正在看的空邻图默认也一起隐藏（可关），避免点进去先冒一个空框。
 · 接缝扣留——走到边境线不再被踢进远行队，停在接缝上（可关）。
-· 视野覆盖守卫——视野四角超出已渲染地图时，先把镜头挪回去，挪不动再把缩放收到刚好覆盖（最多 40%）。
+· 家园一圈保活——唯一 pawn 死亡后，家园周围遮虚空的地块图不被滚动删除。
+· 过缝不闪——正在被画的邻图不休眠（改降频冻结），靠近接缝提前解冻对端，镜头移动时周期性补唤醒休眠邻圈。
 
 【修复主 mod 的帧级渲染缺陷】
-· 过缝"半闪"：合成在帧前半按旧图坐标系建好，tick 内切图后旧图当帧不画自己 → 把绘制门控换成"本帧合成宿主"。
-· 整屏黑一帧（坐标系错位）：切图立刻把镜头改写到新图坐标系，而这一帧的画面还是旧图坐标系（差约 200 格）→ 这一帧把镜头锁回旧坐标系，下一帧再恢复。
-· native 后端整帧不渲染：帧内切图让渲染计划整体作废 → 帧内补收集一次。
+· 接缝黑带/白线：虚空格上的占位暗影、邻图水面边缘渐隐露底、接缝残差空格 → 地形层烘焙时临时垫底，不写存档、不刷寻路。
+· 整屏黑一帧（坐标系错位）：切图立刻把镜头改写到新图坐标系，而这一帧的画面还是旧图坐标系 → 这一帧把镜头锁回旧坐标系，下一帧再恢复（RimExodus Framework 1.0.8 起由框架接管帧事务）。
+· 帧中切图黑帧：帧内补收集渲染计划（同上，框架已接管）。
 · 休眠翻转那一帧缺图：靠近边界提前唤醒对端图的邻圈 + 帧中休眠延迟到帧末。
 · 唯一 pawn 死亡后家园一圈被滚动删除 → 家园/当前图相邻的地块图不参与滚动删除。
 · 当前图没玩家单位时，一次性把焦点回到最近的活人地图。
+· 新地图特殊树生成刷红字 / 跨图近战兜底 "10 jobs in one tick"。
 
-【设置】接缝扣留 / 帧中切图修复 / 焦点切换镜头跟随 / 可见邻图不休眠 / 自动加载环数(0–5) / 视野覆盖守卫 / 家园一圈保活 / 规范化邻居偏移，除最后一项外默认全开，均可单独关闭做 A/B。
+【设置】总开关 / 连续摄像头 / 接缝垫底（可做性能 A/B）/ 殖民者栏隐藏无人图 / 连当前空图一起隐藏 / 接缝扣留 / 过缝不闪 / 家园一圈保活 / 自动加载环数(0–5) / 聚焦跟随 / 规范化邻居偏移，另有**两个**默认关闭的实验项（虚空暗影 quad、虚空光照 quad）。除实验项外默认全开，均可单独关闭做 A/B。
 
 需要同时启用 RimExodus Framework 与 RimExodus — Seamless World（1.6 / 1.7）。
 许可证：MIT。源码仓库：https://github.com/jessefjxm/RimExodus.Borderless
 
 CORE: never see the black void again — wherever the camera goes, there is map, so the world really does feel endless.
 RimExodus lets pawns cross map borders, but the camera near a border, zoomed out, or after a focus switch still shows unwritten black void. This pack fills the view: no black edges, no black corners, no full-black frame — the camera can pan across map after map over continuous terrain.
-(Four layers: (1) 0-5 rings of blank tiles pre-generated around every effective map; (2) camera range = union of loaded map rects; (3) on a mid-frame map switch the frame's geometry and the camera stay in the same coordinate space and render plans are re-collected; (4) 9-point view sampling that nudges the camera or trims zoom so corners stay over drawn terrain.)
+(Three layers: (1) 0-5 rings of blank tiles pre-generated around every effective map, one ring at a time; (2) camera range = the union of the boxes of all effective maps, clamped back instead of ever forcing a zoom change; (3) the void ring along each seam is temporarily backfilled with the neighbor's terrain while the terrain layer is baked, removing the dark band and the bright line.)
 
 An add-on pack for RimExodus (Seamless World). It does not modify the base mod; it only uses its public API plus Harmony patches.
 
-ADDS: background generation of the surrounding ring of blank tile maps (0-5 rings, default 1); a continuous camera across map borders; hiding unmanned map groups in the colonist bar; holding pawns at map seams instead of sending them to the world map (toggleable); a view-coverage guard that nudges the camera or trims zoom so the corners of the view stay over drawn terrain.
+ONE MASTER SWITCH: everything here is gated by "Enable the Endless world". When off, every option stops taking effect and each patch lets vanilla run untouched - including the ones that hook vanilla methods - so a player who does not want the Endless world is never affected. Previous choices are remembered.
 
-FIXES frame-level rendering defects in the base mod: the half-black flash when a pawn leaves a map; a full-black frame on mid-frame map switches (the camera was already rebased to the new map's coordinate space while the frame's geometry was still in the old one); missing render plans and missing maps on dormancy flips; and the rolling deletion of the ring around the player home when the last pawn dies.
+ADDS: background generation of the surrounding ring of blank tile maps (0-5 rings, default 1, advanced one ring at a time); a continuous camera across map borders (camera centre moves inside the union of your foothold maps' boxes, focus follows when it gets deep enough; an empty map you are only viewing does not count); hiding unmanned map groups in the colonist bar (including the empty map you are currently viewing, by default); holding pawns at map seams instead of sending them to the world map (toggleable); keeping the ring around your home alive when the last pawn dies; and seam-crossing without flashes (visible neighbors are frozen instead of asleep, the map across the seam is pre-warmed, dormant neighbors are re-woken periodically as the camera moves).
+
+FIXES frame-level rendering defects: the dark band / bright line along a seam (void cells are backfilled with the covering neighbor's terrain only while the terrain layer is baked - the save file, pathfinding and terrain data are untouched); a full-black frame on mid-frame map switches (RimExodus Framework 1.0.8+ now owns the frame transaction); missing render plans and missing maps on dormancy flips; the rolling deletion of the ring around the player home when the last pawn dies; and the "10 jobs in one tick" / "Accessing player start spot" error floods.
 
 Requires RimExodus Framework and RimExodus — Seamless World (1.6 / 1.7).
 License: MIT. Source: https://github.com/jessefjxm/RimExodus.Borderless</description>
-  <modVersion>1.0.0</modVersion>
+  <modVersion>1.1.0</modVersion>
   <supportedVersions>
     <li>1.6</li>
     <li>1.7</li>

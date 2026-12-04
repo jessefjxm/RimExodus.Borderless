@@ -25,6 +25,7 @@ namespace RimExodusBorderless
 
         internal static void Tick()
         {
+            if (!BorderlessSettings.MasterEnabled) return;
             if (BorderlessMod.Settings != null && !BorderlessMod.Settings.focusSwitchCamera) return;
             if (Current.Game == null || Find.World == null) return;
             var current = Find.CurrentMap;

@@ -31,6 +31,7 @@ namespace RimExodusBorderless
 
         private static void Postfix()
         {
+            if (!BorderlessSettings.MasterEnabled) return;
             if (previousMap == null || !CameraPan.Ready) return;
             var driver = Find.CameraDriver;
             var newMap = Find.CurrentMap;

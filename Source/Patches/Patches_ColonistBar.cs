@@ -8,7 +8,7 @@ using Verse;
 namespace RimExodusBorderless
 {
     /// <summary>
-    /// 顶部殖民者栏（"地图栏"）隐藏无人图（2026-11-29 用户需求）。
+    /// 顶部殖民者栏（"地图栏"）隐藏无人图（2026-11-29 用户需求；2026-12-04 增加"当前空图"选项）。
     ///
     /// 原版 <c>ColonistBar.CheckRecacheEntries</c> 遍历 <c>Find.Maps</c> **每图一组**——即使组里
     /// 没有玩家单位也会画一个空分组框，点一下就会切到那张图。RimExodus 的无缝世界会常驻一圈
@@ -16,8 +16,11 @@ namespace RimExodusBorderless
     /// （正是"露馅"）。本补丁在 recache 收尾时把这些组从 cache 里移除，并重建三个派生缓存
     /// （drawLocs / reorderableGroups / scale），使布局按过滤后的组数重排。
     ///
-    /// 口径：非玩家家、没有玩家阵营 spawned pawn、且不是当前正在看的地图 → 隐藏。
-    /// 玩家家园（含暂时无人的家）与当前地图始终保留。
+    /// 口径（2026-12-04 与 RE 分支合并后）：
+    /// - 总开关关 / `hideEmptyMapGroups` 关 → 不过滤；
+    /// - 非玩家家园、没有玩家阵营 spawned pawn 的图整组隐藏；
+    /// - 当前地图默认也隐藏（`hideCurrentEmptyMapGroup`，默认开）——点进空邻图不该先冒一个空框；
+    ///   关掉后当前图始终保留（Borderless v1.0.0 口径）。家园始终保留。
     ///
     /// 两个必须遵守的实现细节（2026-08 主 mod 踩过）：
     /// ① 只在**外层**调用（进门前 <c>entriesDirty == true</c>）过滤。原版一进门就清脏，末尾
@@ -32,7 +35,8 @@ namespace RimExodusBorderless
     {
         private static readonly FieldInfo CachedEntriesField = AccessTools.Field(typeof(ColonistBar), "cachedEntries");
         private static readonly FieldInfo CachedDrawLocsField = AccessTools.Field(typeof(ColonistBar), "cachedDrawLocs");
-        private static readonly FieldInfo CachedReorderableGroupsField = AccessTools.Field(typeof(ColonistBar), "cachedReorderableGroups");
+        private static readonly FieldInfo CachedReorderableGroupsField =
+            AccessTools.Field(typeof(ColonistBar), "cachedReorderableGroups");
         private static readonly FieldInfo CachedScaleField = AccessTools.Field(typeof(ColonistBar), "cachedScale");
         private static readonly FieldInfo DrawLocsFinderField = AccessTools.Field(typeof(ColonistBar), "drawLocsFinder");
 
@@ -44,14 +48,13 @@ namespace RimExodusBorderless
         private static void Postfix(ColonistBar __instance, bool __state)
         {
             if (!__state) return;
+            if (!BorderlessSettings.MasterEnabled) return;
+            if (BorderlessMod.Settings != null && !BorderlessMod.Settings.hideEmptyMapGroups) return;
             if (!(CachedEntriesField?.GetValue(__instance) is List<ColonistBar.Entry> entries)) return;
             if (!TryGetDerivedCaches(__instance, out var groups, out var drawLocs, out var finder)) return;
 
-            var current = Find.CurrentMap;
-            var removed = entries.RemoveAll(e => e.map != null
-                && e.map != current
-                && !e.map.IsPlayerHome
-                && !HasPlayerPawn(e.map));
+            var includeCurrent = BorderlessMod.Settings == null || BorderlessMod.Settings.hideCurrentEmptyMapGroup;
+            var removed = entries.RemoveAll(e => ShouldHideEmpty(e.map, includeCurrent));
             if (removed <= 0) return;
 
             var lastOriginal = int.MinValue;
@@ -68,6 +71,18 @@ namespace RimExodusBorderless
             }
 
             RebuildDerivedCaches(__instance, entries, newGroup + 1, groups, drawLocs, finder);
+        }
+
+        /// <summary>
+        /// 单条空组口径：非玩家家园 + 当前没有玩家阵营 spawned pawn（+ 默认排除正在看的图）。
+        /// 家园（含暂时无人的家）保留 = 原版"空家仍显示、当前图可点"语义。
+        /// </summary>
+        internal static bool ShouldHideEmpty(Map map, bool includeCurrentMap)
+        {
+            if (map == null) return false;
+            if (map.IsPlayerHome) return false;
+            if (!includeCurrentMap && map == Find.CurrentMap) return false;
+            return !HasPlayerPawn(map);
         }
 
         private static bool HasPlayerPawn(Map map)
@@ -87,7 +102,7 @@ namespace RimExodusBorderless
             if (groups != null && drawLocs != null && finder != null && CachedScaleField != null) return true;
 
             Log.ErrorOnce("[RimExodus.Borderless] ColonistBar cache fields could not be resolved; " +
-                "map-group filtering was skipped.", 0x4D28E92);
+                          "map-group filtering was skipped.", 0x4D28E92);
             return false;
         }
 

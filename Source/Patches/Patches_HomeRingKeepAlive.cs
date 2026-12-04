@@ -30,6 +30,7 @@ namespace RimExodusBorderless
 
         private static bool Prefix(MapParent parent)
         {
+            if (!BorderlessSettings.MasterEnabled) return true;
             if (BorderlessMod.Settings != null && !BorderlessMod.Settings.keepHomeRingAlive) return true;
             if (!(parent is MapParent_SeamlessTile)) return true;
             var map = parent.Map;

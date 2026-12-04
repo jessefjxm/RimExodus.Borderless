@@ -32,9 +32,16 @@ namespace RimExodusBorderless
 
         private static void Postfix(Map value)
         {
+            if (!BorderlessSettings.MasterEnabled) return;
             // 2026-11-29 实测：手动调用 MapDrawer.MapMeshDrawerUpdate_First() 会在切图时抛
             // NullReferenceException（它依赖原生 Update 流程里已就绪的状态），已放弃这条路。
-            if (value != null) CameraPan.ClampIntoMap(Find.CameraDriver, value);
+            if (value != null)
+            {
+                CameraPan.ClampIntoMap(Find.CameraDriver, value);
+                // 进图就唤醒新当前图的休眠邻圈（之后由 EnsureRingAwakePeriodic 兜底补唤醒）：
+                // 合成在 tick 之前建，晚一帧就会缺图。
+                VisibleRingGuard.EnsureRingAwake(value);
+            }
             if (!switchShot || value == null) return;
             SwitchShotDump(value);
         }
@@ -61,6 +68,7 @@ namespace RimExodusBorderless
 
         private static void Prefix(Map value)
         {
+            if (!BorderlessSettings.MasterEnabled) return;
             if (value == null) return;
             var current = Find.CurrentMap;
             if (current == null || current == value || value.Disposed) return;

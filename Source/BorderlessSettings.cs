@@ -5,6 +5,55 @@ namespace RimExodusBorderless
     /// <summary>本包设置（可单独关闭做 A/B；默认值见各字段注释）。</summary>
     public class BorderlessSettings : ModSettings
     {
+        // ===== 总开关 =====
+
+        /// <summary>
+        /// 无边世界总开关（2026-12-04 移植自 RimExodus 分支，默认 **true** = 本包全部功能生效）。
+        ///
+        /// 为什么要一个总开关：本包有一部分补丁挂的是**原版方法**（`SectionLayer_Terrain.Regenerate`、
+        /// `SectionLayer_LightingOverlay.Regenerate`、`Pawn.ExitMap` 等），它们会在所有地图上被调用。
+        /// 关掉总开关后，这些补丁在入口处直接放行原版行为——不会出现「功能关了、补丁还在改别的图」
+        /// 的情况（RimExodus 作者 2026-12-04 明确指出的风险）。
+        /// </summary>
+        public bool endlessWorldEnabled = true;
+
+        // ===== 接缝渲染修复 =====
+
+        /// <summary>
+        /// 接缝 void 垫底（2026-12-03 修「地图边界黑带/白线」）。
+        /// 在 `SectionLayer_Terrain.Regenerate` 前后把「本图 void、且邻图覆盖到」的格临时写成邻图地形，
+        /// 让原版按那块材质烘焙，随后立即还原——不改地形数据、不刷寻路、不影响存档。
+        /// 只对无缝地块图生效（`MapParent_SeamlessTile`）。默认开；可用于性能 A/B。
+        /// </summary>
+        public bool seamBakeEnabled = true;
+
+        /// <summary>
+        /// 关掉「空洞地形」上的 `MatBases.ShadowMask` 暗影 quad（2026-12-04 实验，**默认关**）。
+        ///
+        /// 原版 `SectionLayer_Terrain.Regenerate` 会给 `dontRender` 地形提交一块半透明近黑的占位 quad；
+        /// 在接缝图上它可能压在邻图地形上形成黑带。但同一会话实测「开着反而制造整片黑」，原因未定，
+        /// 所以只保留开关与代码，默认不启用。只对无缝地块图生效。
+        /// </summary>
+        public bool hideHoleShadow = false;
+
+        /// <summary>
+        /// 剔掉「空洞地形」上的光照覆盖层 quad（2026-12-04 实验，**默认关**）。
+        /// 实测：只关光照层绘制，视野内纯黑像素从 22 万降到 356——说明这段 void 黑带的真正来源是
+        /// 光照层在 void 格上的全黑 quad。但同会话开/关对比又有反复（448k vs 356k），先保留开关。
+        /// 只对无缝地块图生效。
+        /// </summary>
+        public bool hideVoidLighting = false;
+
+        // ===== 交互 =====
+
+        /// <summary>
+        /// 连续摄像头（2026-12-04 移植，默认开）：镜头可跨接缝连续平移，活动范围 = 所有**有效地图**
+        /// （家园 / 有玩家阵营 pawn）方框的并集，而不是当前地图的 `[2, size-2]`。
+        /// 镜头中心进入另一张有效地图的方框时，焦点自动跟随（走原版 CurrentMap setter）。
+        /// 关闭 = 完全回到原版 `[2, size-2]` 夹取与焦点语义（其余功能不受影响）。
+        /// </summary>
+        public bool continuousCamera = true;
+
         /// <summary>
         /// pawn 走到地图边境线时不再被原版送进远行队（默认开）。
         /// 原版语义是"走出地图 = 组/进远行队"；无缝世界里地图边界是接缝，玩家预期是继续走向邻图，
@@ -12,14 +61,6 @@ namespace RimExodusBorderless
         /// 真正过缝仍由 RimExodus 的跨缝行走/跨图下令接管。
         /// </summary>
         public bool holdPawnAtSeam = true;
-
-        /// <summary>
-        /// 修复"帧中切图"造成的黑帧（2026-11-30，默认开）。
-        /// RimExodus 每帧只在 Game.UpdatePlay 开头收集一次渲染计划；tick 内切图（首次到图自动聚焦、
-        /// 跨图选中）会让计划 host 与 CurrentMap 不一致，这一帧邻图整圈不画 ⇒ 过缝偶发"半闪"。
-        /// 开启后在绘制前补一次计划收集。关掉 = 回到主 mod 原行为（便于 A/B 复现）。
-        /// </summary>
-        public bool repairMidFrameSwitch = true;
 
         /// <summary>
         /// 切焦点后镜头防露黑（2026-11-30，默认开）：渲染只画"当前图 + 直接邻图"。
@@ -46,16 +87,17 @@ namespace RimExodusBorderless
 
         /// <summary>
         /// 自动加载环数（2026-11-30，默认 1，范围 0–5）。0 = 不预生成（纯主 mod 行为）；
-        /// 1 = 只补当前有效地图的一圈直接邻图（旧行为）；2–5 = 向外的第 2..5 圈也预先排队生成空白地块。
-        /// 高分辨率/超宽屏玩家把镜头拉到最大时，视野可能比"一圈邻图"大，调大环数能把已画区域铺得更远
-        /// （配合"视野覆盖守卫"减少角落黑底）。代价是每多一圈多若干个 250×250 地图的生成与内存。
+        /// 1 = 只补当前有效地图的一圈直接邻图；2–5 = 向外的第 2..5 圈也预先排队生成空白地块。
+        ///
+        /// 2026-12-04 移植后改为**逐圈推进**：目标地块必须已经贴着某张已加载地图才会排队，
+        /// 保证新图生成时总有参考邻图参与接缝混合（代价是每圈多等约 3 秒）。
         /// </summary>
         public int autoLoadRing = 1;
 
         /// <summary>
-        /// 视野覆盖守卫（2026-11-30，默认开）：镜头视野的四角如果超出"当前图 + 已加载直接邻图"拼成的
-        /// 多边形，就先把镜头往并集里挪、挪不动再把缩放收到刚好全覆盖（最多收 40%）。
-        /// 关掉 = 允许看到角落黑底（原版行为）。
+        /// 视野覆盖守卫（2026-11-30 加入，**2026-12-04 退役**）。
+        /// 它会为"视野越出已画地形"而自动挪镜头、并把 RootSize 压到最多 60%。用户实机明确要求
+        /// **任何情况下都不强制缩放**，所以该守卫已移除；字段保留仅为兼容旧档设置（不再读写行为）。
         /// </summary>
         public bool clampCameraToCoverage = true;
 
@@ -65,6 +107,19 @@ namespace RimExodusBorderless
         /// 变黑。开启后，与家园 / 当前地图世界相邻的地块图不参与滚动删除（仍可休眠）。
         /// </summary>
         public bool keepHomeRingAlive = true;
+
+        /// <summary>
+        /// 隐藏无人的地图分组（2026-11-29，默认开）：顶部殖民者栏不再为"没有玩家 pawn、不是家园"的
+        /// 图留一个空框。地图本身仍在、仍可从世界图进入，只是不占栏位。
+        /// </summary>
+        public bool hideEmptyMapGroups = true;
+
+        /// <summary>
+        /// 查看空邻图时连当前图一起隐藏（2026-12-04 移植，默认开，只在 hideEmptyMapGroups 生效时追加）：
+        /// 当前图若是"非玩家家园且没有玩家 pawn"的空邻图，不给它留空分组框——避免点进空邻图先冒一个
+        /// 空框、焦点跟随切走后又消失的闪烁。家园始终保留；关掉后当前图始终保留分组框（原版口径）。
+        /// </summary>
+        public bool hideCurrentEmptyMapGroup = true;
 
         /// <summary>
         /// 跨图近战兜底拦截（2026-11-30，默认开）。RimExodus 的跨图近战 Prefix 在
@@ -84,16 +139,26 @@ namespace RimExodusBorderless
         /// </summary>
         public bool skipSpecialTreesOnSeamlessMaps = true;
 
+        /// <summary>总开关（设置对象缺失的极早期调用按"开"处理，与默认值一致）。</summary>
+        internal static bool MasterEnabled => BorderlessMod.Settings == null || BorderlessMod.Settings.endlessWorldEnabled;
+
         public override void ExposeData()
         {
+            Scribe_Values.Look(ref endlessWorldEnabled, "endlessWorldEnabled", true);
+            Scribe_Values.Look(ref seamBakeEnabled, "seamBakeEnabled", true);
+            Scribe_Values.Look(ref hideHoleShadow, "hideHoleShadow", false);
+            Scribe_Values.Look(ref hideVoidLighting, "hideVoidLighting", false);
+            Scribe_Values.Look(ref continuousCamera, "continuousCamera", true);
             Scribe_Values.Look(ref holdPawnAtSeam, "holdPawnAtSeam", true);
-            Scribe_Values.Look(ref repairMidFrameSwitch, "repairMidFrameSwitch", true);
             Scribe_Values.Look(ref focusSwitchCamera, "focusSwitchCamera", true);
             Scribe_Values.Look(ref keepVisibleRingAwake, "keepVisibleRingAwake", true);
             Scribe_Values.Look(ref normalizeNeighborOffsets, "normalizeNeighborOffsets", false);
             Scribe_Values.Look(ref autoLoadRing, "autoLoadRing", 1);
+            // 旧档兼容：字段已退役，只读回不写行为（避免 Scribe 报「未知节点」以外的问题）。
             Scribe_Values.Look(ref clampCameraToCoverage, "clampCameraToCoverage", true);
             Scribe_Values.Look(ref keepHomeRingAlive, "keepHomeRingAlive", true);
+            Scribe_Values.Look(ref hideEmptyMapGroups, "hideEmptyMapGroups", true);
+            Scribe_Values.Look(ref hideCurrentEmptyMapGroup, "hideCurrentEmptyMapGroup", true);
             Scribe_Values.Look(ref blockCrossMapMeleeFallback, "blockCrossMapMeleeFallback", true);
             Scribe_Values.Look(ref skipSpecialTreesOnSeamlessMaps, "skipSpecialTreesOnSeamlessMaps", true);
             autoLoadRing = autoLoadRing < 0 ? 0 : (autoLoadRing > 5 ? 5 : autoLoadRing);

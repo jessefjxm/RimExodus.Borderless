@@ -57,6 +57,7 @@ namespace RimExodusBorderless
             try
             {
                 if (map == null) return true;
+                if (!BorderlessSettings.MasterEnabled) return true;
                 if (BorderlessMod.Settings != null && !BorderlessMod.Settings.skipSpecialTreesOnSeamlessMaps) return true;
                 if (!(map.Parent is MapParent_SeamlessTile)) return true;
 

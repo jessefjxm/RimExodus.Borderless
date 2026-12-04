@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using RimExodus;
 using RimWorld;
 using RimWorld.Planet;
@@ -7,27 +7,31 @@ using Verse;
 namespace RimExodusBorderless
 {
     /// <summary>
-    /// 自动生成周边地图（常开，无开关）。
+    /// 自动生成周边地图（受总开关与 <see cref="BorderlessSettings.autoLoadRing"/> 门控）。
     ///
-    /// 语义：每张**有效地图**（有玩家阵营单位 / 玩家家园 / 有居住区格）周围一圈世界邻居，
-    /// 如果是**世界里还没有任何 MapParent 的空白地块**，就排队交给 RimExodus 的唯一预加载入口
+    /// 语义：每张**有效地图**（有玩家阵营单位 / 玩家家园）周围 N 圈世界邻居，如果是**世界里还没有
+    /// 任何 MapParent 的空白地块**，就排队交给 RimExodus 的唯一预加载入口
     /// <see cref="SeamlessTilePreloader.QueuePreload(Map, int, IntVec3?)"/> 分帧生成。
-    /// 于是新建存档、读档第一轮就补齐当前地图一圈，单位跨进新地图时补齐那张图的一圈。
     ///
-    /// 纪律（与主 mod 的自动邻图生成同口径，见主 mod AGENTS §6）：
-    /// - 只补直接世界邻居，不扩散第二圈：邻图没有玩家单位，下一轮不会再触发，不会级联。
-    /// - 只补空白地块：休眠图、派系基地、任务地点、营地、封存前哨都有 MapParent，一律跳过
-    ///   （既不重复生成，也不唤醒——唤醒入口仍在主 mod 的进图/接缝/距离逻辑里）。
-    /// - 失败退避：同一 (源图, 目标地块) 2500 tick 内不重复排队，避免每轮扫描刷进度提示。
-    /// - 排队只登记，不生成：`QueuePreload` 由主 mod 的队列消费，忙态自动重排队。
+    /// 2026-12-04 移植 RE 分支的两处改进：
+    /// ① **逐圈推进**：目标地块必须已经贴着某张已加载地图才排队——这样新图生成时总有参考邻图参与
+    ///    接缝混合（Borderless v1.0.0 的多环是同一轮全排，参考邻图可能还不存在）。代价是每圈多等约 3 秒。
+    /// ② 环数 0 时不扫描（完全交回主 mod 的按需预加载）。
+    ///
+    /// 纪律：只补空白地块；派系基地/任务地点/营地/休眠图/封存前哨一律跳过（不重复生成、不唤醒）；
+    /// 同一 (源图, 目标地块) 失败后 2500 tick 内不重复排队；单次扫描最多排队 24 张；
+    /// 排队只登记、不在扫描栈里生成。
     /// </summary>
     public class BorderlessAutoNeighborLoader : GameComponent
     {
-        /// <summary>扫描间隔（ticks）：3 游戏秒。new game / 读档首轮立即跑一次（nextCheckTick 初值 0）。</summary>
+        /// <summary>扫描间隔（ticks）：3 游戏秒。新档/读档首轮立即跑一次（nextCheckTick 初值 0）。</summary>
         private const int CheckIntervalTicks = 180;
 
         /// <summary>同一 (源图, 目标地块) 两次尝试之间的最小间隔（ticks）：约 40 游戏秒 @1 倍速。</summary>
         private const int RetryIntervalTicks = 2500;
+
+        /// <summary>单次扫描最多排队多少张（防止 5 环 × 多张有效图时一帧刷出几百个生成任务）。</summary>
+        private const int MaxQueuePerPass = 24;
 
         private int nextCheckTick;
         private int lastPassTick = -1;
@@ -35,13 +39,14 @@ namespace RimExodusBorderless
         /// <summary>失败退避表（运行态，不序列化）。key = 源 tileId &lt;&lt; 32 | 目标 tileId。</summary>
         private readonly Dictionary<long, int> nextAttemptTick = new Dictionary<long, int>();
 
-        private static readonly List<PlanetTile> neighborBuffer = new List<PlanetTile>();
+        private static readonly List<PlanetTile> ringNeighbors = new List<PlanetTile>();
         private static readonly List<PlanetTile> ringFrontier = new List<PlanetTile>();
         private static readonly List<PlanetTile> ringNext = new List<PlanetTile>();
         private static readonly HashSet<int> ringSeen = new HashSet<int>();
 
-        /// <summary>单次扫描最多排队多少张（防止 5 环 × 多张有效图时一帧刷出几百个生成任务）。</summary>
-        private const int MaxQueuePerPass = 24;
+        /// <summary>**单独**的缓冲区：`HasLoadedWorldNeighbor` 会在 BFS 遍历中途被调用，
+        /// 复用 `ringNeighbors` 会把外层正在迭代的列表清掉（RE 分支原版就是这个坑）。</summary>
+        private static readonly List<PlanetTile> loadedCheckBuffer = new List<PlanetTile>();
 
         /// <summary>自动加载环数（0–5）：0 = 不预生成，1 = 旧行为（只补一圈直接邻图）。</summary>
         private static int LoadRing
@@ -62,20 +67,9 @@ namespace RimExodusBorderless
             lastPassTick = -1;
         }
 
-        /// <summary>切图冻结覆盖层（ScreenFreeze）：只在冻结窗口内画上一帧截图。</summary>
-        public override void GameComponentOnGUI()
-        {
-            ScreenFreeze.DrawOnGUI();
-        }
-
         public override void GameComponentTick()
         {
-            CameraTestDriver.Tick();
-            CameraTestDriver.MaybeSeamLoop();
-            CameraTestDriver.MaybeFocusTest();
-            CameraTestDriver.MaybeSleepNeighborTest();
-            FrameProbe.MaybeTransferTest();
-            FrameProbe.MaybeDeathTest();
+            if (!BorderlessSettings.MasterEnabled) return;
             if (Current.Game == null || Find.WorldGrid == null || Find.TickManager == null) return;
             var now = Find.TickManager.TicksGame;
             if (now < nextCheckTick) return;
@@ -112,7 +106,7 @@ namespace RimExodusBorderless
                 if (!tile.Valid || tile.Layer != Find.WorldGrid.Surface) continue;
 
                 // 从这张有效地图出发做世界网格 BFS，最多 rings 圈；只给"没有 MapParent 的空白地块"排队。
-                // 中间经过的图（含敌袭图/前哨）照样允许穿过，因为 BFS 只走地块、不改它们。
+                // 中间经过的图（含敌袭图/前哨）允许穿过——BFS 只走地块、不改它们。
                 ringSeen.Clear();
                 ringSeen.Add(tile.tileId);
                 ringFrontier.Clear();
@@ -123,16 +117,19 @@ namespace RimExodusBorderless
                     for (var f = 0; f < ringFrontier.Count && queued < MaxQueuePerPass; f++)
                     {
                         var from = ringFrontier[f];
-                        neighborBuffer.Clear();
-                        Find.WorldGrid.GetTileNeighbors(from, neighborBuffer);
-                        for (var j = 0; j < neighborBuffer.Count && queued < MaxQueuePerPass; j++)
+                        ringNeighbors.Clear();
+                        Find.WorldGrid.GetTileNeighbors(from, ringNeighbors);
+                        for (var j = 0; j < ringNeighbors.Count && queued < MaxQueuePerPass; j++)
                         {
-                            var target = neighborBuffer[j];
+                            var target = ringNeighbors[j];
                             if (!target.Valid || !ringSeen.Add(target.tileId)) continue;
                             ringNext.Add(target);
 
                             // 世界层已有对象（派系基地/任务地点/营地/休眠图/封存前哨）：不生成、不唤醒。
                             if (Find.World.worldObjects.MapParentAt(target) != null) continue;
+
+                            // 逐圈推进：目标必须已经贴着某张已加载地图，接缝混合才有参考邻图。
+                            if (!HasLoadedWorldNeighbor(target)) continue;
 
                             // 退避键用"源有效图 + 目标地块"：同一张空白地块不会被多张源图重复排队。
                             var key = ((long)tile.tileId << 32) | (uint)target.tileId;
@@ -143,6 +140,7 @@ namespace RimExodusBorderless
                             queued++;
                         }
                     }
+
                     ringFrontier.Clear();
                     ringFrontier.AddRange(ringNext);
                     if (ringFrontier.Count == 0) break;
@@ -151,19 +149,30 @@ namespace RimExodusBorderless
 
             if (queued > 0)
                 Log.Message("[RimExodus.Borderless] auto neighbor: queued " + queued
-                    + " blank tile(s) via RimExodus preloader (rings=" + rings + ").");
+                            + " blank tile(s) via RimExodus preloader (rings=" + rings + ").");
+        }
+
+        /// <summary>该世界地块是否与至少一张已加载的地图相邻（= 现在生成它，接缝有参考邻图）。</summary>
+        private static bool HasLoadedWorldNeighbor(PlanetTile tile)
+        {
+            loadedCheckBuffer.Clear();
+            Find.WorldGrid.GetTileNeighbors(tile, loadedCheckBuffer);
+            for (var i = 0; i < loadedCheckBuffer.Count; i++)
+            {
+                if (!loadedCheckBuffer[i].Valid) continue;
+                var parent = Find.World.worldObjects.MapParentAt(loadedCheckBuffer[i]);
+                if (parent?.Map != null && !parent.Map.Disposed) return true;
+            }
+
+            return false;
         }
 
         /// <summary>
         /// 地图是否"有效"——**唯一出处 = 原版/RimExodus 本体口径**（2026-11-30 用户定夺）：
-        /// ① 原版家园特权 `Map.IsPlayerHome`（开局家园/定居/逆重飞船降落/建了引力引擎的营地）；
-        /// ② 图上有玩家阵营 spawned pawn（与 `RimExodus.SeamlessMapGovernance.HasPlayerPawn` 同口径：
-        ///    遍历 `AllPawnsSpawned` 取 `Faction == OfPlayer`）。
-        /// 本包不再使用"有居住区格"这类自造启发式——它会和本体对不上：唯一的 pawn 死后，
-        /// 本包仍当它有效、本体却已按"无人"处理，两边行为打架。
-        ///
-        /// 注意：本判定**不含当前地图例外**；"当前地图始终特殊对待"由各消费方各自表达
-        /// （相机范围、殖民者栏都显式排除当前地图）。
+        /// ① 原版家园特权 `Map.IsPlayerHome`；
+        /// ② 图上有玩家阵营 spawned pawn（与 `RimExodus.SeamlessMapGovernance.HasPlayerPawn` 同口径）。
+        /// 不使用"有居住区格"这类自造启发式——唯一的 pawn 死后会和本体对不上。
+        /// 注意：本判定**不含当前地图例外**；"当前地图始终特殊对待"由各消费方各自表达。
         /// </summary>
         internal static bool IsEffectiveMap(Map map)
         {
@@ -171,15 +180,8 @@ namespace RimExodusBorderless
             if (map.IsPlayerHome) return true;
             var player = Faction.OfPlayerSilentFail;
             if (player == null || map.mapPawns == null) return false;
-            var pawns = map.mapPawns.AllPawnsSpawned;
-            if (pawns == null) return false;
-            for (var i = 0; i < pawns.Count; i++)
-            {
-                var p = pawns[i];
-                if (p != null && p.Faction == player) return true;
-            }
-            return false;
+            var pawns = map.mapPawns.SpawnedPawnsInFaction(player);
+            return pawns != null && pawns.Count > 0;
         }
-
     }
 }

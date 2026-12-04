@@ -61,6 +61,7 @@ namespace RimExodusBorderless
             try
             {
                 if (__result == null || pawn == null) return;
+                if (!BorderlessSettings.MasterEnabled) return;
                 if (BorderlessMod.Settings != null && !BorderlessMod.Settings.blockCrossMapMeleeFallback) return;
                 if (pawn.Map == null) return;
 

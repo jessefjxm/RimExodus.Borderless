@@ -29,6 +29,7 @@ namespace RimExodusBorderless
         private static bool Prefix(Pawn __instance, bool allowedToJoinOrCreateCaravan)
         {
             if (!allowedToJoinOrCreateCaravan) return true;
+            if (!BorderlessSettings.MasterEnabled) return true;
             if (BorderlessMod.Settings?.holdPawnAtSeam != true) return true;
 
             var pawn = __instance;
