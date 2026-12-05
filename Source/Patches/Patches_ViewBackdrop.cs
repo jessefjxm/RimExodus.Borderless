@@ -89,8 +89,8 @@ namespace RimExodusBorderless
 
         private static long cacheKey = long.MinValue;
         private static readonly List<IntVec3> cells = new List<IntVec3>();
+        private static readonly List<Material> materials = new List<Material>();
         private static readonly List<object> commands = new List<object>();
-        private static readonly Dictionary<IntVec3, object> boxedByCell = new Dictionary<IntVec3, object>();
         private static readonly List<SeamlessTileGraph.NeighborInfo> drawnNeighbors =
             new List<SeamlessTileGraph.NeighborInfo>();
         private static readonly List<SeamlessTileGraph.NeighborInfo> allNeighbors =
@@ -150,7 +150,6 @@ namespace RimExodusBorderless
                     materialMap = map;
                     material = FindBackdropMaterial(map) ?? SolidWaterMaterial;
                     cacheKey = long.MinValue;
-                    boxedByCell.Clear();
                 }
 
                 if (material == null) return;
@@ -349,8 +348,8 @@ namespace RimExodusBorderless
             cacheKey = key;
 
             cells.Clear();
+            materials.Clear();
             commands.Clear();
-            var y = AltitudeLayer.Terrain.AltitudeFor() - 0.05f;
             for (var z = view.minZ; z <= view.maxZ; z++)
             {
                 for (var x = view.minX; x <= view.maxX; x++)
@@ -358,23 +357,139 @@ namespace RimExodusBorderless
                     if (DrawnAt(map, x, z)) continue;
                     if (!NearDrawn(map, x, z)) continue;
                     var cell = new IntVec3(x, 0, z);
+                    // 2026-12-05：不再区分水/陆、也不再退固体水色——水缝直接用水面材质（见 BuildMeshes 注释）。
+                    var cellMaterial = MaterialFor(map, cell) ?? material;
+                    if (cellMaterial == null) continue;
                     cells.Add(cell);
-                    if (!boxedByCell.TryGetValue(cell, out var box))
-                    {
-                        box = CreateCommand(cell, y);
-                        boxedByCell[cell] = box;
-                    }
-                    commands.Add(box);
+                    materials.Add(cellMaterial);
                 }
             }
 
-            // 清掉长期不可见的缓存，避免换图/换季无限增长。
-            if (boxedByCell.Count > 4096) boxedByCell.Clear();
+            BuildMeshes();
+        }
+
+        /// <summary>最近已画地形的材质（水面也照用）。半径与 <see cref="NearDrawn"/> 一致。</summary>
+        private static Material MaterialFor(Map host, IntVec3 cell)
+        {
+            for (var radius = 1; radius <= NearDrawnRadius; radius++)
+            {
+                TerrainDef found = null;
+                for (var dz = -radius; dz <= radius && found == null; dz++)
+                {
+                    for (var dx = -radius; dx <= radius; dx++)
+                    {
+                        if (Math.Abs(dx) != radius && Math.Abs(dz) != radius) continue;
+                        var def = DrawnDefAt(host, cell.x + dx, cell.z + dz);
+                        if (def == null) continue;
+                        found = def;
+                        break;
+                    }
+                }
+
+                if (found == null) continue;
+                if (materialByDef.TryGetValue(found, out var cached)) return cached;
+                Material mat = null;
+                try { mat = host.terrainGrid.GetMaterial(found, false, null); } catch { mat = null; }
+                materialByDef[found] = mat;
+                return mat;
+            }
+
+            return null;
+        }
+
+        // ------------------------------------------------------------------ 世界坐标网格
+        //
+        // 2026-12-05 定案（与 RimExodus 侧同一修法）：地形 shader 把物体空间 XZ 当 UV
+        // （Core/Shaders/Map/MapWorldUV.vert.glsl / TerrainWater.vert.glsl 的 `vUv = inPosition.xz`），
+        // plane10 + 平移矩阵会让每格采样同一小块贴图 → 格子大小的"纯贴图"方块，还因为排在浪层之后把它盖住。
+        // 改成世界坐标顶点 + 单位矩阵（原版 SectionLayer_Terrain 同口径），水面材质就能正常平铺。
+        private sealed class MeshBucket
+        {
+            public Material material;
+            public Mesh mesh;
+            public readonly List<Vector3> verts = new List<Vector3>();
+            public readonly List<Color32> colors = new List<Color32>();
+            public readonly List<int> tris = new List<int>();
+        }
+
+        private static readonly Dictionary<Material, MeshBucket> buckets = new Dictionary<Material, MeshBucket>();
+        private static readonly List<MeshBucket> bucketOrder = new List<MeshBucket>();
+        private static readonly Dictionary<TerrainDef, Material> materialByDef = new Dictionary<TerrainDef, Material>();
+        private static readonly Color32 VertexColor = new Color32(byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue);
+
+        private static void BuildMeshes()
+        {
+            commands.Clear();
+            for (var i = 0; i < bucketOrder.Count; i++)
+            {
+                bucketOrder[i].verts.Clear();
+                bucketOrder[i].colors.Clear();
+                bucketOrder[i].tris.Clear();
+            }
+
+            var y = AltitudeLayer.Terrain.AltitudeFor() - 0.05f;
+            for (var i = 0; i < cells.Count; i++)
+            {
+                var cellMaterial = i < materials.Count ? materials[i] : null;
+                if (cellMaterial == null) continue;
+                var bucket = BucketFor(cellMaterial);
+                var cell = cells[i];
+                var n = bucket.verts.Count;
+                bucket.verts.Add(new Vector3(cell.x, y, cell.z));
+                bucket.verts.Add(new Vector3(cell.x, y, cell.z + 1));
+                bucket.verts.Add(new Vector3(cell.x + 1, y, cell.z + 1));
+                bucket.verts.Add(new Vector3(cell.x + 1, y, cell.z));
+                bucket.colors.Add(VertexColor);
+                bucket.colors.Add(VertexColor);
+                bucket.colors.Add(VertexColor);
+                bucket.colors.Add(VertexColor);
+                bucket.tris.Add(n);
+                bucket.tris.Add(n + 1);
+                bucket.tris.Add(n + 2);
+                bucket.tris.Add(n);
+                bucket.tris.Add(n + 2);
+                bucket.tris.Add(n + 3);
+            }
+
+            for (var i = 0; i < bucketOrder.Count; i++)
+            {
+                var bucket = bucketOrder[i];
+                if (bucket.tris.Count == 0) continue;
+                Upload(bucket);
+                commands.Add(CreateCommand(bucket));
+            }
+        }
+
+        private static MeshBucket BucketFor(Material material)
+        {
+            if (!buckets.TryGetValue(material, out var bucket))
+            {
+                bucket = new MeshBucket { material = material };
+                buckets[material] = bucket;
+                bucketOrder.Add(bucket);
+            }
+
+            return bucket;
+        }
+
+        private static void Upload(MeshBucket bucket)
+        {
+            if (bucket.mesh == null)
+            {
+                bucket.mesh = new Mesh { name = "RimExodusBorderless_ViewBackdrop_" + bucket.material.name };
+                try { bucket.mesh.MarkDynamic(); } catch { }
+            }
+
+            var mesh = bucket.mesh;
+            mesh.Clear();
+            mesh.SetVertices(bucket.verts);
+            mesh.SetColors(bucket.colors);
+            mesh.SetTriangles(bucket.tris, 0);   // SetVertices 会按需把索引格式切到 UInt32，必须晚于它
+            mesh.RecalculateBounds();
         }
 
         private static long ComputeKey(Map map, CellRect view)
-        {
-            long key = map.uniqueID;
+        {            long key = map.uniqueID;
             key = key * 1000003 ^ view.minX * 73856093L ^ view.minZ * 19349663L
                   ^ view.maxX * 83492791L ^ view.maxZ * 2654435761L;
             for (var i = 0; i < allNeighbors.Count; i++)
@@ -428,16 +543,15 @@ namespace RimExodusBorderless
             return false;
         }
 
-        /// <summary>构造一条 boxed 的 <c>TerrainDrawCommand</c>（只在新格出现时调用一次）。</summary>
-        private static object CreateCommand(IntVec3 cell, float y)
+        /// <summary>构造一条 boxed 的 <c>TerrainDrawCommand</c>：世界坐标网格 + 单位矩阵（见 BuildMeshes）。</summary>
+        private static object CreateCommand(MeshBucket bucket)
         {
             // private 嵌套 struct：显式 nonPublic，避免 Activator 的可见性检查。
             var box = Activator.CreateInstance(commandType, true);
-            meshField.SetValue(box, MeshPool.plane10);
-            materialField.SetValue(box, material);
-            matrixField.SetValue(box, Matrix4x4.TRS(
-                new Vector3(cell.x + 0.5f, y, cell.z + 0.5f), Quaternion.identity, Vector3.one));
-            renderQueueField.SetValue(box, material.renderQueue);
+            meshField.SetValue(box, bucket.mesh);
+            materialField.SetValue(box, bucket.material);
+            matrixField.SetValue(box, Matrix4x4.identity);
+            renderQueueField.SetValue(box, bucket.material.renderQueue);
             renderLayerField.SetValue(box, 0);
             sequenceField.SetValue(box, 0);
             return box;
