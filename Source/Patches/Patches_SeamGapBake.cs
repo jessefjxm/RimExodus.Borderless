@@ -46,68 +46,35 @@ namespace RimExodusBorderless
         private static TerrainDef LandFallback
             => landFallback ??= DefDatabase<TerrainDef>.GetNamedSilentFail("Gravel");
 
-        /// <summary>本段（section）里出现最多的非 void、可渲染地形；全段都是 void 时返回 Gravel。</summary>
-        private static readonly Dictionary<TerrainDef, int> sectionTally = new Dictionary<TerrainDef, int>();
+        /// <summary>BFS 外扩范围（格）：段外扩这么多格取"最近真实地形"。</summary>
+        private const int BfsMargin = 24;
 
-        /// <summary>本趟 Prefix 里已经写进 topGrid 的格。`NearestHostTerrain` 必须跳过它们：
-        /// 否则前面几十格先被垫成「邻图的海」，后面的格就把这片海当成「最近的实地表」继续垫海，
-        /// 整条 void 带于是全变成水面材质（本图没有那块的水深 RT → 渲染成黑）。</summary>
-        private static readonly HashSet<int> bakedThisPass = new HashSet<int>();
-        private static TerrainDef sectionFallback;
-        private static TerrainDef sectionNearTerrain;
-        private static bool sectionNearComputed;
-        private static bool sectionFallbackComputed;
+        /// <summary>逐格最近地形表（多源 BFS 结果，按 bfsRect 索引）。</summary>
+        private static TerrainDef[] bfsNearest =
+            new TerrainDef[(17 + 2 * BfsMargin + 2) * (17 + 2 * BfsMargin + 2)];
+        private static CellRect bfsRect;
+        private static readonly Queue<IntVec3> bfsQueue = new Queue<IntVec3>();
+        private static bool bfsValid;
 
         private static bool Active
         {
             get
             {
                 if (!BorderlessSettings.MasterEnabled) return false;
-                return BorderlessMod.Settings == null || BorderlessMod.Settings.seamBakeEnabled;
+                if (BorderlessMod.Settings != null && !BorderlessMod.Settings.seamBakeEnabled) return false;
+                // RE 自己已经带这个补丁（本地构建 / 未来上游）时不再叠加。
+                return !HostAlreadyBakes;
             }
         }
 
-        private static TerrainDef SectionFallback(SectionLayer_Terrain layer, Map map)
-        {
-            if (sectionFallbackComputed) return sectionFallback;
-            sectionFallbackComputed = true;
-            sectionFallback = null;
-            try
-            {
-                sectionTally.Clear();
-                var section = sectionRef(layer);
-                var topGrid = map.terrainGrid.topGrid;
-                var indices = map.cellIndices;
-                foreach (var cell in section.CellRect)
-                {
-                    var index = indices.CellToIndex(cell);
-                    if (index < 0 || index >= topGrid.Length) continue;
-                    var def = topGrid[index];
-                    if (def == null || def == voidDef || def.dontRender) continue;
-                    sectionTally.TryGetValue(def, out var count);
-                    sectionTally[def] = count + 1;
-                }
+        private static bool? hostAlreadyBakes;
 
-                var best = 0;
-                foreach (var pair in sectionTally)
-                {
-                    if (pair.Value <= best) continue;
-                    best = pair.Value;
-                    sectionFallback = pair.Key;
-                }
-            }
-            catch
-            {
-                sectionFallback = null;
-            }
-
-            return sectionFallback ?? LandFallback;
-        }
+        private static bool HostAlreadyBakes
+            => hostAlreadyBakes ??= AccessTools.TypeByName("RimExodus.Patch_SectionLayerTerrain_BakeSeamGap") != null;
 
         internal static void Prefix(SectionLayer_Terrain __instance, out List<KeyValuePair<int, TerrainDef>> __state)
         {
             __state = null;
-            sectionFallbackComputed = false;
             if (!Active) return;
 
             List<KeyValuePair<int, TerrainDef>> changed = null;
@@ -122,9 +89,7 @@ namespace RimExodusBorderless
 
                 topGrid = map.terrainGrid.topGrid;
                 var indices = map.cellIndices;
-                bakedThisPass.Clear();
-                sectionNearTerrain = null;
-                sectionNearComputed = false;
+                BuildNearestTerrain(map, section);
                 neighbors.Clear();
                 SeamlessTileGraph.PopulateNeighbors(map, neighbors);
                 if (neighbors.Count == 0) return; // 口袋图 / 未接入无缝层：原版行为
@@ -138,7 +103,6 @@ namespace RimExodusBorderless
                     changed ??= new List<KeyValuePair<int, TerrainDef>>();
                     changed.Add(new KeyValuePair<int, TerrainDef>(index, topGrid[index]));
                     topGrid[index] = backdrop;
-                    bakedThisPass.Add(index);
                 }
 
                 if (changed != null && !announced)
@@ -155,9 +119,7 @@ namespace RimExodusBorderless
                 // （地形是玩法权威：通行/建造/存档都读它）。
                 Restore(topGrid, changed);
                 __state = null;
-                bakedThisPass.Clear();
-                sectionNearTerrain = null;
-                sectionNearComputed = false;
+                bfsValid = false;
                 Log.WarningOnce("[RimExodus.Borderless] seam-gap bake prefix failed: " + ex, 0x0B0D9A01);
             }
         }
@@ -186,37 +148,66 @@ namespace RimExodusBorderless
             }
         }
 
-        /// <summary>本图最近的、非 void 的实体地形（向外 24 格内第一圈）。照抄本图地表，缝就不跳色。</summary>
-        private static TerrainDef NearestHostTerrain(IntVec3 cell, Map map)
+        /// <summary>
+        /// 建"本图方框内每一格最近的真实地形"表（多源 BFS，2026-12-05，与 RE 同步）。
+        /// 之前按"本段第一个 void 格"整段取一个最近地形，海边会把陆地抹进海缝；改为逐格最近：
+        /// 段外扩 24 格，非 void 格当种子做八邻 BFS，void 格继承最近种子。
+        /// </summary>
+        private static void BuildNearestTerrain(Map map, Section section)
         {
-            if (map?.terrainGrid == null) return null;
+            bfsValid = false;
+            if (map?.terrainGrid == null || section == null) return;
+            var rect = section.CellRect.ExpandedBy(BfsMargin).ClipInsideMap(map);
+            if (rect.Width <= 0 || rect.Height <= 0) return;
+            var need = rect.Width * rect.Height;
+            if (bfsNearest.Length < need) bfsNearest = new TerrainDef[need];
+            else System.Array.Clear(bfsNearest, 0, need);
+            bfsRect = rect;
+            bfsQueue.Clear();
+
             var topGrid = map.terrainGrid.topGrid;
             var indices = map.cellIndices;
-            var size = map.Size;
-            for (var radius = 1; radius <= 24; radius++)
+            foreach (var c in rect)
             {
-                for (var dx = -radius; dx <= radius; dx++)
+                var idx = indices.CellToIndex(c);
+                if (idx < 0 || idx >= topGrid.Length) continue;
+                var def = topGrid[idx];
+                if (def == null || def.dontRender || def == voidDef) continue;
+                bfsNearest[(c.x - rect.minX) + (c.z - rect.minZ) * rect.Width] = def;
+                bfsQueue.Enqueue(c);
+            }
+
+            while (bfsQueue.Count > 0)
+            {
+                var c = bfsQueue.Dequeue();
+                var def = bfsNearest[(c.x - rect.minX) + (c.z - rect.minZ) * rect.Width];
+                if (def == null) continue;
+                for (var dz = -1; dz <= 1; dz++)
+                for (var dx = -1; dx <= 1; dx++)
                 {
-                    for (var dz = -radius; dz <= radius; dz++)
-                    {
-                        if (System.Math.Abs(dx) != radius && System.Math.Abs(dz) != radius) continue;
-                        var x = cell.x + dx;
-                        var z = cell.z + dz;
-                        if (x < 0 || z < 0 || x >= size.x || z >= size.z) continue;
-                        var index = indices.CellToIndex(new IntVec3(x, 0, z));
-                        if (index < 0 || index >= topGrid.Length || bakedThisPass.Contains(index)) continue;
-                        var def = topGrid[index];
-                        if (def == null || def == voidDef || def.dontRender) continue;
-                        return def;
-                    }
+                    if (dx == 0 && dz == 0) continue;
+                    var n = new IntVec3(c.x + dx, 0, c.z + dz);
+                    if (!rect.Contains(n)) continue;
+                    var k = (n.x - rect.minX) + (n.z - rect.minZ) * rect.Width;
+                    if (bfsNearest[k] != null) continue;
+                    var idx = indices.CellToIndex(n);
+                    if (idx < 0 || idx >= topGrid.Length) continue;
+                    bfsNearest[k] = def;
+                    bfsQueue.Enqueue(n);
                 }
             }
 
-            return null;
+            bfsValid = true;
+        }
+
+        private static TerrainDef NearestTerrainFor(IntVec3 cell)
+        {
+            if (!bfsValid || !bfsRect.Contains(cell)) return null;
+            return bfsNearest[(cell.x - bfsRect.minX) + (cell.z - bfsRect.minZ) * bfsRect.Width];
         }
 
         /// <summary>
-        /// 这个 void 格垫什么：邻图非水实体地形 → 本段最近本图地形 → 邻图水面 → 本段最常见 → Gravel。
+        /// 这个 void 格垫什么：邻图实体 → 邻图水面 → BFS 最近真实地形（水就水、陆就陆）→ 不垫。
         /// </summary>
         private static bool TryGetBackdropTerrain(IntVec3 cell, SectionLayer_Terrain layer, Map hostMap,
             out TerrainDef backdrop)
@@ -233,20 +224,13 @@ namespace RimExodusBorderless
                 if (!local.InBounds(neighborMap)) continue;
                 var def = neighborMap.terrainGrid.TerrainAt(local);
                 if (def == null || def.dontRender || def == voidDef) continue;
-                // 水面不能当垫底材质（本图没有水深 RT → TerrainWater 纯黑）。只记下、不优先。
                 if (def.IsWater) { waterCover ??= def; continue; }
                 solidCover ??= def;
             }
 
-            // 性能：最近实地表按**段**缓存一次（半径 24 的环扫描每格都做的话，一段 289 格要扫几十万次）。
-            if (sectionNearTerrain == null && !sectionNearComputed)
-            {
-                sectionNearComputed = true;
-                sectionNearTerrain = NearestHostTerrain(cell, hostMap);
-            }
-
-            backdrop = solidCover ?? sectionNearTerrain ?? waterCover ?? SectionFallback(layer, hostMap);
+            backdrop = solidCover ?? waterCover ?? NearestTerrainFor(cell);
             return backdrop != null;
         }
+
     }
 }

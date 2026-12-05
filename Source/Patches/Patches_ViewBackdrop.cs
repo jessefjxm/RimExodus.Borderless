@@ -41,7 +41,7 @@ namespace RimExodusBorderless
     internal static class ViewBackdrop
     {
         /// <summary>只补贴着已画地形多远的空洞（格）。</summary>
-        private const int NearDrawnRadius = 2;
+        private const int NearDrawnRadius = 8;
 
         private static bool resolved;
         private static bool ready;
@@ -63,6 +63,30 @@ namespace RimExodusBorderless
         private static Material material;
         private static Map materialMap;
 
+        /// <summary>所有地图都没覆盖的缝隙用的"固体水色"材质（不依赖水深 RT，不会渲染成黑）。</summary>
+        private static Material solidWaterMaterial;
+        private static bool solidWaterTried;
+
+        private static Material SolidWaterMaterial
+        {
+            get
+            {
+                if (solidWaterTried) return solidWaterMaterial;
+                solidWaterTried = true;
+                try
+                {
+                    solidWaterMaterial = MaterialPool.MatFrom(BaseContent.WhiteTex,
+                        ShaderDatabase.Transparent, new Color(0.15f, 0.26f, 0.29f, 1f));
+                    solidWaterMaterial.name = "RimExodusBorderless_WaterGapFill";
+                }
+                catch
+                {
+                    solidWaterMaterial = null;
+                }
+                return solidWaterMaterial;
+            }
+        }
+
         private static long cacheKey = long.MinValue;
         private static readonly List<IntVec3> cells = new List<IntVec3>();
         private static readonly List<object> commands = new List<object>();
@@ -73,6 +97,14 @@ namespace RimExodusBorderless
             new List<SeamlessTileGraph.NeighborInfo>();
 
         private static float logTime;
+
+        private static bool? hostPaintsBackdrop;
+        private static bool hostDuplicateWarned;
+
+        /// <summary>RE 的渲染器是否已经有自己的补画（私有方法 `CollectViewBackdrop`）。</summary>
+        private static bool HostPaintsBackdrop
+            => hostPaintsBackdrop ??= typeof(SeamlessTileRenderer)
+                .GetMethod("CollectViewBackdrop", BindingFlags.Instance | BindingFlags.NonPublic) != null;
 
         internal static bool Active
         {
@@ -87,6 +119,17 @@ namespace RimExodusBorderless
         internal static void Paint(SeamlessTileRenderer renderer)
         {
             if (!Active || renderer == null) return;
+            // 上游/本地 RE 已经自带同一套补画时不再叠加（2026-12-05 交接文档 §1.1 的重复补画风险）。
+            if (HostPaintsBackdrop)
+            {
+                if (!hostDuplicateWarned)
+                {
+                    hostDuplicateWarned = true;
+                    Log.Message("[RimExodus.Borderless] RE already paints the view backdrop; "
+                                + "Borderless's copy stays disabled.");
+                }
+                return;
+            }
             var map = renderer.map;
             if (map == null || map.Disposed || map != Find.CurrentMap) return;
             if (!WorldRendererUtility.DrawingMap) return;
@@ -105,7 +148,7 @@ namespace RimExodusBorderless
                 if (materialMap != map)
                 {
                     materialMap = map;
-                    material = FindBackdropMaterial(map);
+                    material = FindBackdropMaterial(map) ?? SolidWaterMaterial;
                     cacheKey = long.MinValue;
                     boxedByCell.Clear();
                 }
@@ -191,7 +234,7 @@ namespace RimExodusBorderless
 
         // ------------------------------------------------------------------ 材质
 
-        /// <summary>本图 terrain 层里带主贴图、且不是 ShadowMask 的真实子网格材质。找不到返回 null。</summary>
+        /// <summary>本图 terrain 层里带主贴图、且不是 ShadowMask/水面的真实子网格材质。找不到返回 null。</summary>
         private static Material FindBackdropMaterial(Map map)
         {
             try
@@ -213,6 +256,8 @@ namespace RimExodusBorderless
                             if (candidate.mainTexture == null) continue;
                             if (candidate.shader.name.IndexOf("ShadowMask", StringComparison.OrdinalIgnoreCase) >= 0)
                                 continue;
+                            // 水面材质单独画 quad 没有水深 RT，会渲染成纯黑（2026-12-05 实机日志确认）。
+                            if (IsWaterMaterial(candidate)) continue;
                             return candidate;
                         }
                     }
@@ -224,6 +269,63 @@ namespace RimExodusBorderless
             }
 
             return null;
+        }
+
+        /// <summary>水面系材质（名字或 shader 含 Water）。</summary>
+        private static bool IsWaterMaterial(Material m)
+        {
+            if (m == null) return false;
+            if (!string.IsNullOrEmpty(m.name)
+                && m.name.IndexOf("Water", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            var shader = m.shader;
+            return shader != null && !string.IsNullOrEmpty(shader.name)
+                && shader.name.IndexOf("Water", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>host 坐标系下 (x,z) 命中的第一个已画地形 def。</summary>
+        private static TerrainDef DrawnDefAt(Map host, int x, int z)
+        {
+            if (x >= 0 && z >= 0 && x < host.Size.x && z < host.Size.z)
+            {
+                var def = host.terrainGrid.TerrainAt(new IntVec3(x, 0, z));
+                if (def != null && !def.dontRender) return def;
+            }
+
+            for (var i = 0; i < drawnNeighbors.Count; i++)
+            {
+                var n = drawnNeighbors[i];
+                var lx = x - n.offset.x;
+                var lz = z - n.offset.z;
+                if (lx < 0 || lz < 0 || lx >= n.map.Size.x || lz >= n.map.Size.z) continue;
+                var def = n.map.terrainGrid.TerrainAt(new IntVec3(lx, 0, lz));
+                if (def != null && !def.dontRender) return def;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// 最近一圈已画地形里有没有**陆地**。水面/无 → 这是水缝，补画不接管（水面材质没有水深 RT，画出来是黑的）。
+        /// </summary>
+        private static bool HasLandWithin(Map host, int x, int z, int maxRadius)
+        {
+            for (var r = 1; r <= maxRadius; r++)
+            {
+                var water = false;
+                for (var dz = -r; dz <= r; dz++)
+                for (var dx = -r; dx <= r; dx++)
+                {
+                    if (Math.Abs(dx) != r && Math.Abs(dz) != r) continue;
+                    var def = DrawnDefAt(host, x + dx, z + dz);
+                    if (def == null) continue;
+                    if (!def.IsWater) return true;
+                    water = true;
+                }
+
+                if (water) return false; // 最近一圈只有水
+            }
+
+            return false;
         }
 
         // ------------------------------------------------------------------ 格子集合

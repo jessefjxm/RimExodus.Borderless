@@ -40,9 +40,15 @@ namespace RimExodusBorderless
             get
             {
                 if (!BorderlessSettings.MasterEnabled) return false;
-                return BorderlessMod.Settings != null && BorderlessMod.Settings.hideVoidLighting;
+                if (BorderlessMod.Settings == null || !BorderlessMod.Settings.hideVoidLighting) return false;
+                return !HostAlreadyHides;
             }
         }
+
+        private static bool? hostAlreadyHides;
+
+        private static bool HostAlreadyHides
+            => hostAlreadyHides ??= AccessTools.TypeByName("RimExodus.Patch_SectionLayerLighting_HideVoid") != null;
 
         private static void Postfix(SectionLayer_LightingOverlay __instance)
         {

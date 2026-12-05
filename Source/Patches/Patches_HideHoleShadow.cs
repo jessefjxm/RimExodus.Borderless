@@ -33,9 +33,15 @@ namespace RimExodusBorderless
             get
             {
                 if (!BorderlessSettings.MasterEnabled) return false;
-                return BorderlessMod.Settings != null && BorderlessMod.Settings.hideHoleShadow;
+                if (BorderlessMod.Settings == null || !BorderlessMod.Settings.hideHoleShadow) return false;
+                return !HostAlreadyHides;
             }
         }
+
+        private static bool? hostAlreadyHides;
+
+        private static bool HostAlreadyHides
+            => hostAlreadyHides ??= AccessTools.TypeByName("RimExodus.Patch_SectionLayerTerrain_HideHoleShadow") != null;
 
         private static void Postfix(SectionLayer_Terrain __instance)
         {

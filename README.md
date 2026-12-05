@@ -143,6 +143,8 @@ RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExod
 
 - 只补「没有任何**正在被画**的地图覆盖、且距已画地形 ≤2 格」的格；休眠/生成中的邻图不算已画。
   世界之外的大片虚空不铺假地表（用户 2026-12-04 明示不处理）。
+- **水缝不补**：最近一圈只有水面时不画（水面材质依赖 WaterDepth RT，单独画 quad 是纯黑——
+  2026-12-05 实机日志 `baseMat=TerrainWater*` 就是这个回归）。补画只负责陆地边的空洞。
 - 材质取本图 terrain 层里「带主贴图、非 ShadowMask」的真实子网格材质并缓存——
   RE 分支实测过，void 占位材质 / 现造材质 / 水面材质单独画 quad 都会渲染成纯黑。
 - 格子集合与 boxed 命令只在视区/邻图/休眠状态变化时重算，每帧只做 `Add`。
