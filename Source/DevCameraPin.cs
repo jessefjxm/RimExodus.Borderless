@@ -56,7 +56,8 @@ namespace RimExodusBorderless
             try
             {
                 var path = Path.Combine(Path.GetTempPath(), "rex-harness.txt");
-                if (!File.Exists(path)) { targetX = float.NaN; return; }
+                targetX = float.NaN;
+                if (!File.Exists(path)) return;
                 foreach (var line in File.ReadAllLines(path))
                 {
                     var text = line.Trim();

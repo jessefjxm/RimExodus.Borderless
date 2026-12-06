@@ -42,7 +42,7 @@ namespace RimExodusBorderless
         /// 所以放宽到 24 格——让宿主图的岸线场在整条接缝带里都看到海；多出来的部分由
         /// `Patch_SeamGapRenderHide` 在"邻图会画"的格子上临时隐藏，不会和邻图叠画。
         /// </summary>
-        private const float StripRadius = 24f;
+        private const float StripRadius = 12f;
 
         /// <summary>判海/取水地形的采样半径（切比雪夫）。</summary>
         private const int SampleRadius = 2;
@@ -155,6 +155,9 @@ namespace RimExodusBorderless
                 // 直接写 topGrid（不走 SetTerrain）：这里一次要写几千格，path/region/fertility 的副作用
                 // 对"只给渲染与岸线场看的水"没有意义；渲染脏标单独打。
                 grid.topGrid[index] = water;
+                // 关键：Waves 的 ShoreField 靠 `map.events.TerrainChanged` 收集 pending 格；
+                // 直写 topGrid 不会触发它，岸线场会一直停留在"void=陆地"的旧状态（补了水也不长浪）。
+                map.events.Notify_TerrainChanged(cell);
                 map.mapDrawer.MapMeshDirty(cell, MapMeshFlagDefOf.Terrain, true, false);
                 // 只给可见接缝带（<=5 格）抄污染/颜色：更外围会被邻图盖住，抄了也看不见且很贵。
                 if (dSelf <= 5f) CopyLook(map, cell, index);
@@ -433,6 +436,47 @@ namespace RimExodusBorderless
             }
         }
 
+        private static void DumpPollution(Map map, int cx, int cz)
+        {
+            try
+            {
+                var sb = new System.Text.StringBuilder();
+                var ns = new List<SeamlessTileGraph.NeighborInfo>();
+                SeamlessTileGraph.PopulateNeighbors(map, ns);
+                for (var z = cz - 10; z <= cz + 10; z++)
+                {
+                    for (var x = cx - 12; x <= cx + 12; x++)
+                    {
+                        var c = new IntVec3(x, 0, z);
+                        if (!c.InBounds(map)) { sb.Append("   "); continue; }
+                        var d = map.terrainGrid.TerrainAt(c);
+                        var ch = d == null ? '?' : d.dontRender ? 'v' : d.IsWater ? 'w' : '.';
+                        var hp = map.pollutionGrid != null && map.pollutionGrid.IsPolluted(c) ? 'P' : '.';
+                        var np = ' ';
+                        for (var i = 0; i < ns.Count; i++)
+                        {
+                            var nm = ns[i].map;
+                            if (nm == null || nm.Disposed) continue;
+                            var off = ns[i].offset;
+                            var local = new IntVec3(c.x - off.x, 0, c.z - off.z);
+                            if (!local.InBounds(nm)) continue;
+                            var nd = nm.terrainGrid.TerrainAt(local);
+                            if (nd == null || nd.dontRender) continue;
+                            np = nm.pollutionGrid != null && nm.pollutionGrid.IsPolluted(local) ? 'P' : '.';
+                            break;
+                        }
+                        sb.Append(ch).Append(hp).Append(np).Append(' ');
+                    }
+                    sb.Append('\n');
+                }
+                SeamWaterTrace.Write("pollution grid around 6,111 (hostTerrain hostPoll nvPoll):\n" + sb);
+            }
+            catch (Exception ex)
+            {
+                SeamWaterTrace.Write("pollgrid failed: " + ex.Message);
+            }
+        }
+
         private static void Postfix()
         {
             ticksSeen++;
@@ -467,7 +511,7 @@ namespace RimExodusBorderless
                                     + " wrote=" + written);
                     }
                     if (written >= 0) normalized.Add(map.uniqueID);
-                    if (map.uniqueID == 0) DumpGrid(map, 5, 110);
+                    if (map.uniqueID == 0) { DumpGrid(map, 5, 110); DumpPollution(map, 6, 111); }
                 }
                 catch (Exception ex)
                 {
