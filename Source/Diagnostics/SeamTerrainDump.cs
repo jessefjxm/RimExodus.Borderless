@@ -84,6 +84,14 @@ namespace RimExodusBorderless
             return name != null && name.IndexOf("Ocean", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        /// <summary>岩石类地形（Granite_Rough 等）单独统计：它们的差异是岩石种类，不是贴片。</summary>
+        private static bool IsRock(TerrainDef terrain)
+        {
+            if (terrain == null) return false;
+            var name = terrain.defName;
+            return name != null && name.EndsWith("_Rough", StringComparison.OrdinalIgnoreCase);
+        }
+
         private static ThingDef[] BuildingSnapshot(Map map)
         {
             if (map == null || buildingSnapshotMethod == null) return null;
@@ -116,7 +124,7 @@ namespace RimExodusBorderless
               .Append(" host=").Append(host.uniqueID)
               .Append(" tile=").Append(hostTile.tileId)
               .Append(" water=").Append(water)
-              .Append(" neighbours=").Append(neighbors.Count).Append('\n');
+              .Append(" neighbours=").Append(neighbors.Count).Append(" biome=").Append(host.Biome?.defName ?? "null").Append('\n');
 
             var hostTerrain = Snapshot(host, terrainSnapshotMethod);
             var hostBuilding = BuildingSnapshot(host);
@@ -154,6 +162,8 @@ namespace RimExodusBorderless
                     var waterCell = new IntVec3(-1, 0, -1);
                     var oceanBoth = 0;
                     var oceanCell = new IntVec3(-1, 0, -1);
+                    var tNoRock = 0;
+                    var tNoRockDiff = 0;
                     var samples = new List<string>(4);
 
                     foreach (var cell in host.AllCells)
@@ -185,6 +195,11 @@ namespace RimExodusBorderless
                             if (samples.Count < 3)
                                 samples.Add("  tdiff@" + cell.x + "," + cell.z + " host=" + a.defName + " nb=" + b.defName);
                         }
+                        if (!IsRock(a) && !IsRock(b))
+                        {
+                            tNoRock++;
+                            if (a != b) tNoRockDiff++;
+                        }
 
                         if (hostBuilding != null && nbBuilding != null && hi < hostBuilding.Length && ni < nbBuilding.Length)
                         {
@@ -204,6 +219,7 @@ namespace RimExodusBorderless
                     var tp = tCompared > 0 ? tDiff * 100.0 / tCompared : 0.0;
                     var bp = bCompared > 0 ? bDiff * 100.0 / bCompared : 0.0;
                     sb.Append("nv=").Append(nb.uniqueID)
+                      .Append(" biome=").Append(nb.Biome?.defName ?? "null")
                       .Append(" offset=").Append(nv.offset.x).Append(',').Append(nv.offset.z)
                       .Append(" terrain=").Append(tCompared).Append('/').Append(tSame).Append('/').Append(tDiff)
                       .Append(" tDiffPct=").Append(tp.ToString("F1"))
@@ -212,7 +228,10 @@ namespace RimExodusBorderless
                       .Append(" oceanSeam=").Append(oceanBoth)
                       .Append(oceanCell.x >= 0 ? " oceanAt=" + oceanCell.x + "," + oceanCell.z : "")
                       .Append(" rock=").Append(bCompared).Append('/').Append(bSame).Append('/').Append(bDiff)
-                      .Append(" bDiffPct=").Append(bp.ToString("F1")).Append('\n');
+                      .Append(" bDiffPct=").Append(bp.ToString("F1"))
+                      .Append(" nr=").Append(tNoRock).Append('/').Append(tNoRockDiff)
+                      .Append(" nrDiffPct=").Append((tNoRock > 0 ? tNoRockDiff * 100.0 / tNoRock : 0.0).ToString("F1"))
+                      .Append('\n');
                     for (var i = 0; i < samples.Count; i++) sb.Append(samples[i]).Append('\n');
                 }
                 catch (Exception error)
@@ -225,3 +244,6 @@ namespace RimExodusBorderless
         }
     }
 }
+
+
+

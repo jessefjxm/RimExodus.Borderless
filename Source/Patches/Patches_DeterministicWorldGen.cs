@@ -40,7 +40,7 @@ namespace RimExodusBorderless
         private static int probeLogged;
 
         /// <summary>世界种子（同一世界内所有地图一致；不同世界地形不同）。读不到时退回常量。</summary>
-        private static int WorldSeed()
+        internal static int WorldSeed()
         {
             try
             {
@@ -171,3 +171,4 @@ namespace RimExodusBorderless
         }
     }
 }
+
