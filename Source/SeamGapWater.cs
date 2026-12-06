@@ -54,6 +54,10 @@ namespace RimExodusBorderless
         private static readonly Dictionary<int, List<Vector2>> neighborVerts = new Dictionary<int, List<Vector2>>();
 
         private static TerrainDef voidDef;
+
+        // FinalizeInit 阶段邻图可能还没加载，海/陆判定退化为"本图最近的真实地形"（整图多源 BFS）。
+        private static TerrainDef[] nearestWhole;
+        private static readonly Queue<IntVec3> nearestQueue = new Queue<IntVec3>();
         private static TerrainDef VoidDef => voidDef ??= DefDatabase<TerrainDef>.GetNamedSilentFail("RimExodus_Void");
 
         /// <summary>把一张图的夹缝 void 格实体化。返回写入格数；返回 -1 表示这张图不适用（原因写进 detail）。</summary>
@@ -88,7 +92,13 @@ namespace RimExodusBorderless
 
             neighbors.Clear();
             SeamlessTileGraph.PopulateNeighbors(map, neighbors);
-            if (neighbors.Count == 0) { detail = "no neighbours"; return 0; }
+            if (!HasVoidCells(map))
+            {
+                // 不是被 RE 挖过 void 的地图（普通图 / 口袋图）：没有接缝可补。
+                detail = "no void cells";
+                return 0;
+            }
+            BuildNearestWhole(map);
 
             neighborVerts.Clear();
             for (var i = 0; i < neighbors.Count; i++)
@@ -112,6 +122,8 @@ namespace RimExodusBorderless
             foreach (var cell in cells)
             {
                 if (!SeamlessPolygonGeometry.IsVoidCell(band, worldTile, size, cell)) continue;
+                // 已经是水/别的实体的格不再处理（早期补水 + tick 兜底不会重复触发岸线场重建）。
+                if (grid.TerrainAt(cell) != VoidDef) continue;
                 voidCells++;
 
                 var px = cell.x + 0.5f;
@@ -268,6 +280,68 @@ namespace RimExodusBorderless
         }
 
         /// <summary>
+        /// 整图多源 BFS：每个格最近的"真实地形"（跳过 void/dontRender）。
+        /// 只在 `Normalize` 里按图跑一次（62 500 格，约 1–3 ms），给 FinalizeInit 阶段
+        /// "邻图还没加载、但我需要判断这条缝是海还是陆"兜底。
+        /// </summary>
+        private static void BuildNearestWhole(Map map)
+        {
+            nearestWhole = null;
+            var grid = map.terrainGrid;
+            if (grid == null || grid.topGrid == null) return;
+            var arr = grid.topGrid;
+            var need = arr.Length;
+            if (nearestWhole == null || nearestWhole.Length != need) nearestWhole = new TerrainDef[need];
+            else System.Array.Clear(nearestWhole, 0, need);
+            nearestQueue.Clear();
+
+            var vd = VoidDef;
+            var indices = map.cellIndices;
+            foreach (var c in map.AllCells)
+            {
+                var idx = indices.CellToIndex(c);
+                if (idx < 0 || idx >= need) continue;
+                var def = arr[idx];
+                if (def == null || def.dontRender || def == vd) continue;
+                nearestWhole[idx] = def;
+                nearestQueue.Enqueue(c);
+            }
+
+            while (nearestQueue.Count > 0)
+            {
+                var c = nearestQueue.Dequeue();
+                var idx = indices.CellToIndex(c);
+                if (idx < 0 || idx >= need) continue;
+                var def = nearestWhole[idx];
+                if (def == null) continue;
+                for (var dz = -1; dz <= 1; dz++)
+                for (var dx = -1; dx <= 1; dx++)
+                {
+                    if (dx == 0 && dz == 0) continue;
+                    var n = new IntVec3(c.x + dx, 0, c.z + dz);
+                    if (!n.InBounds(map)) continue;
+                    var ni = indices.CellToIndex(n);
+                    if (ni < 0 || ni >= need || nearestWhole[ni] != null) continue;
+                    nearestWhole[ni] = def;
+                    nearestQueue.Enqueue(n);
+                }
+            }
+        }
+
+        /// <summary>这张图是否真的被 RE 按六边形挖过 void（避免在普通地图上误写）。</summary>
+        private static bool HasVoidCells(Map map)
+        {
+            var grid = map.terrainGrid;
+            if (grid == null || grid.topGrid == null) return false;
+            var vd = VoidDef;
+            if (vd == null) return false;
+            var arr = grid.topGrid;
+            for (var i = 0; i < arr.Length; i++)
+                if (arr[i] == vd) return true;
+            return false;
+        }
+
+        /// <summary>
         /// 这一格该不该写成水：采样本图 + 各邻图的真实地形（跳过 void/dontRender），
         /// 只有"水占多数"才写（海岸/陆地夹缝仍交给烘焙兜底，避免在岸上铺水）。
         /// </summary>
@@ -293,6 +367,20 @@ namespace RimExodusBorderless
                 if (IsWaveOcean(exact)) water = exact;
 
                 Sample(nm, local, ref waterCount, ref landCount, ref water);
+            }
+
+            if (water == null && nearestWhole != null)
+            {
+                var idx = map.cellIndices.CellToIndex(cell);
+                if (idx >= 0 && idx < nearestWhole.Length)
+                {
+                    var near = nearestWhole[idx];
+                    if (near != null && IsWaveOcean(near))
+                    {
+                        water = near;
+                        waterCount += 3;
+                    }
+                }
             }
 
             if (water == null) return false;
@@ -518,6 +606,30 @@ namespace RimExodusBorderless
                     normalized.Add(map.uniqueID);
                     Log.WarningOnce("[RimExodus.Borderless] seam-gap water failed: " + ex, 0x0B0D9B01);
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// 补水时间点：`Map.FinalizeInit`（读档/新图生成完成、第一帧绘制之前）。
+    /// 这样 Waves 的 `ShoreField` 第一次构建时就带着补出来的水，不需要"先建场再整场重建"——
+    /// 后者是 2026-12-06 实测的进图卡顿根因（fps 8–13、最低 0.8、root 1s/帧）。
+    /// </summary>
+    [HarmonyPatch(typeof(Map), nameof(Map.FinalizeInit))]
+    internal static class Patch_SeamGapWaterFinalize
+    {
+        private static void Postfix(Map __instance)
+        {
+            try
+            {
+                if (!BorderlessSettings.MasterEnabled) return;
+                var settings = BorderlessMod.Settings;
+                if (settings != null && !settings.seamGapWater) return;
+                SeamGapWater.Normalize(__instance, out _);
+            }
+            catch (System.Exception ex)
+            {
+                Log.WarningOnce("[RimExodus.Borderless] seam-gap water (finalize) failed: " + ex, 0x0B0D9B04);
             }
         }
     }
