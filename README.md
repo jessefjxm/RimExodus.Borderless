@@ -303,6 +303,29 @@ dotnet build Source/RimExodusBorderless.csproj -c Release -t:Rebuild \
 
 ---
 
+## 八、对外接口与运行时前提
+
+### 8.1 公开只读接口 `RimExodusBorderless.SeamlessViewBackdrop`
+
+给其它附属包（目前是 RimExodus Visual Compat / Waves）读取本包的补画格：
+
+| 成员 | 含义 |
+|---|---|
+| `int Version` | 补画格集合每次重建后自增；消费方按它判断缓存是否失效 |
+| `IReadOnlyList<IntVec3> Cells` | 当前补画格（世界格坐标） |
+
+只有在 `viewBackdropEnabled` 打开且本包实际产出补画格时才有内容；主 mod 自带补画时本包会跳过，`Cells` 为空。
+Waves 的 `WaveBackdropOverlay` 用它生成缝里的浪层几何；兼容旧分支 RE 时回退读 `RimExodus.SeamlessViewBackdrop`。
+
+### 8.2 运行时前提：本地 RimExodus = 上游 + 只含 MR
+
+本包承担了**所有不会被上游接受的行为**。因此本地副装 `Mods/RimExodus` 必须是
+"上游 + 只含要提 MR 的改动"（当前只有 PR #8 逐类注册），不要再装 `feature/endless-view` 那种整分支构建：
+
+- 装整分支构建时，RE 自己也有补画/烘焙/相机等实现，会和本包**重复叠加**（本包虽有检测并跳过补画，但相机类仍会双打）；
+- 装干净上游 + MR 时，本包是这些行为的唯一提供者，也是实机验证过的组合。
+- 具体指纹与重建流程见工作区 `AGENTS.md` §2.5。
+
 ## English summary
 
 **RimExodus Borderless — the view is never filled with black void: wherever the camera goes, there is map.**

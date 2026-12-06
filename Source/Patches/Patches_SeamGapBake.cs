@@ -36,6 +36,12 @@ namespace RimExodusBorderless
         private static readonly AccessTools.FieldRef<SectionLayer, Section> sectionRef =
             AccessTools.FieldRefAccess<SectionLayer, Section>("section");
 
+        private static readonly bool skipDisabledForTest =
+            System.IO.File.Exists(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rex-bake-skip-off"));
+
+        private static int skippedCoveredCells;
+        private static bool skippedReported;
+
         private static readonly List<SeamlessTileGraph.NeighborInfo> neighbors =
             new List<SeamlessTileGraph.NeighborInfo>();
 
@@ -55,6 +61,13 @@ namespace RimExodusBorderless
         private static CellRect bfsRect;
         private static readonly Queue<IntVec3> bfsQueue = new Queue<IntVec3>();
         private static bool bfsValid;
+
+        // 只含水的 BFS（判断"这条缝是海还是陆"），2026-12-06 新增。
+        private static TerrainDef[] bfsNearestWater =
+            new TerrainDef[0];
+        private static readonly System.Collections.Generic.Queue<IntVec3> bfsWaterQueue =
+            new System.Collections.Generic.Queue<IntVec3>();
+        private static bool bfsWaterValid;
 
         private static bool Active
         {
@@ -109,6 +122,13 @@ namespace RimExodusBorderless
                 {
                     announced = true;
                     Log.Message("[RimExodus.Borderless] seam-gap bake active (接缝空洞垫底已生效).");
+                }
+
+                if (skippedCoveredCells > 0 && !skippedReported)
+                {
+                    skippedReported = true;
+                    Log.Warning("[RimExodus.Borderless] seam-gap bake skipped for awake neighbours: cells="
+                        + skippedCoveredCells + " baked=" + (changed?.Count ?? 0));
                 }
 
                 __state = changed;
@@ -198,6 +218,55 @@ namespace RimExodusBorderless
             }
 
             bfsValid = true;
+            BuildNearestWater(map, section);
+        }
+
+        /// <summary>
+        /// 只含"水"的多源 BFS：用来判断这条缝到底是海还是陆。
+        /// 2026-12-06：两片海之间的缝若垫上"最近的陆地"（岸边礁石），就会在海上盖出一排不透明暗块，
+        /// 正好压住邻图涌过来的浪 —— 用户反复报的"暗色锯齿 + 遮住邻居波浪"就是这个。
+        /// </summary>
+        private static void BuildNearestWater(Map map, Section section)
+        {
+            bfsWaterValid = false;
+            if (map?.terrainGrid == null || section == null) return;
+            var rect = bfsRect;
+            var need = rect.Width * rect.Height;
+            if (bfsNearestWater.Length < need) bfsNearestWater = new TerrainDef[need];
+            else System.Array.Clear(bfsNearestWater, 0, need);
+            bfsWaterQueue.Clear();
+
+            var topGrid = map.terrainGrid.topGrid;
+            var indices = map.cellIndices;
+            foreach (var c in rect)
+            {
+                var idx = indices.CellToIndex(c);
+                if (idx < 0 || idx >= topGrid.Length) continue;
+                var def = topGrid[idx];
+                if (def == null || def.dontRender || def == voidDef || !def.IsWater) continue;
+                bfsNearestWater[(c.x - rect.minX) + (c.z - rect.minZ) * rect.Width] = def;
+                bfsWaterQueue.Enqueue(c);
+            }
+
+            while (bfsWaterQueue.Count > 0)
+            {
+                var c = bfsWaterQueue.Dequeue();
+                var def = bfsNearestWater[(c.x - rect.minX) + (c.z - rect.minZ) * rect.Width];
+                if (def == null) continue;
+                for (var dz = -1; dz <= 1; dz++)
+                for (var dx = -1; dx <= 1; dx++)
+                {
+                    if (dx == 0 && dz == 0) continue;
+                    var n = new IntVec3(c.x + dx, 0, c.z + dz);
+                    if (!rect.Contains(n)) continue;
+                    var k = (n.x - rect.minX) + (n.z - rect.minZ) * rect.Width;
+                    if (bfsNearestWater[k] != null) continue;
+                    bfsNearestWater[k] = def;
+                    bfsWaterQueue.Enqueue(n);
+                }
+            }
+
+            bfsWaterValid = true;
         }
 
         private static TerrainDef NearestTerrainFor(IntVec3 cell)
@@ -206,9 +275,61 @@ namespace RimExodusBorderless
             return bfsNearest[(cell.x - bfsRect.minX) + (cell.z - bfsRect.minZ) * bfsRect.Width];
         }
 
+        private static TerrainDef NearestWaterFor(IntVec3 cell)
+        {
+            if (!bfsWaterValid || !bfsRect.Contains(cell)) return null;
+            return bfsNearestWater[(cell.x - bfsRect.minX) + (cell.z - bfsRect.minZ) * bfsRect.Width];
+        }
+
+        /// <summary>以 5×5 窗口判定这一格属于海还是陆：水格数 ≥ 陆格数就算海。</summary>
+        private static bool LooksLikeSea(IntVec3 cell)
+        {
+            if (!bfsValid || !bfsRect.Contains(cell)) return false;
+            var water = 0;
+            var land = 0;
+            for (var dz = -2; dz <= 2; dz++)
+            for (var dx = -2; dx <= 2; dx++)
+            {
+                var n = new IntVec3(cell.x + dx, 0, cell.z + dz);
+                if (!bfsRect.Contains(n)) continue;
+                var def = bfsNearest[(n.x - bfsRect.minX) + (n.z - bfsRect.minZ) * bfsRect.Width];
+                if (def == null) continue;
+                if (def.IsWater) water++;
+                else land++;
+            }
+
+            return water > 0 && water >= land;
+        }
+
         /// <summary>
         /// 这个 void 格垫什么：邻图实体 → 邻图水面 → BFS 最近真实地形（水就水、陆就陆）→ 不垫。
         /// </summary>
+        /// <summary>是否有"会被绘制"的邻图在这一格画出东西（非休眠、非生成中、地形不是 void）。</summary>
+        private static bool AnyAwakeNeighbourCovers(IntVec3 cell)
+        {
+            // dev A/B：%TEMP%\rex-bake-skip-off 存在时退回旧行为（照烘不误），用来做同机位对照。
+            if (skipDisabledForTest) return false;
+
+            for (var i = 0; i < neighbors.Count; i++)
+            {
+                var neighbor = neighbors[i];
+                var map = neighbor.map;
+                if (map == null || map.Disposed) continue;
+                if (SeamlessDormancyManager.IsDormant(map)) continue;
+                if (IncrementalMapGenerator.IsGenerating(map)) continue;
+
+                var local = new IntVec3(cell.x - neighbor.offset.x, 0, cell.z - neighbor.offset.z);
+                if (!local.InBounds(map)) continue;
+                TerrainDef def;
+                try { def = map.terrainGrid.TerrainAt(local); }
+                catch { continue; }
+                if (def == null || def.dontRender || def == voidDef) continue;
+                return true;
+            }
+
+            return false;
+        }
+
         private static bool TryGetBackdropTerrain(IntVec3 cell, SectionLayer_Terrain layer, Map hostMap,
             out TerrainDef backdrop)
         {
@@ -226,6 +347,28 @@ namespace RimExodusBorderless
                 if (def == null || def.dontRender || def == voidDef) continue;
                 if (def.IsWater) { waterCover ??= def; continue; }
                 solidCover ??= def;
+            }
+
+            // 2026-12-05（用户实机复验）：邻图**会被绘制**时，这一格本来就有邻图自己的地形/水面/浪，
+            // 本图再垫一层"邻图的陆地"只会变成沿六边形边的一排方块 tile，还会压住邻图的浪。
+            // 只有邻图休眠/正在生成（不会画）时才需要垫底兜底，否则就会回到黑缝。
+            if (AnyAwakeNeighbourCovers(cell))
+            {
+                skippedCoveredCells++;
+                return false;
+            }
+
+            // 2026-12-06：两片海之间的缝里，`NearestTerrainFor` 常常拿到最近的一块**岸边陆地**，
+            // 垫上去就是海面上的一排不透明暗块，还会盖住邻图涌来的浪（用户两次实机就是这个）。
+            // 只要这一格周围 5×5 的水格不少于陆格，就改垫水 —— 暗块消失、邻图的浪就能露出来。
+            if (LooksLikeSea(cell))
+            {
+                var water = waterCover ?? NearestWaterFor(cell);
+                if (water != null)
+                {
+                    backdrop = water;
+                    return true;
+                }
             }
 
             backdrop = solidCover ?? waterCover ?? NearestTerrainFor(cell);

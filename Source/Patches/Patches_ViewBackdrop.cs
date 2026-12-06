@@ -41,6 +41,11 @@ namespace RimExodusBorderless
     internal static class ViewBackdrop
     {
         /// <summary>只补贴着已画地形多远的空洞（格）。</summary>
+        /// <summary>补画区向邻图方向扩张的格数（2026-12-06）。</summary>
+        private const int DilateRadius = 2;
+
+        /// <summary>水深通道开关（默认 false，见 BuildMeshes 里的性能说明）。</summary>
+        private const bool WaterDepthPassEnabled = false;
         private const int NearDrawnRadius = 8;
 
         private static bool resolved;
@@ -89,6 +94,9 @@ namespace RimExodusBorderless
 
         private static long cacheKey = long.MinValue;
         private static readonly List<IntVec3> cells = new List<IntVec3>();
+
+        /// <summary>Waves 兼容包读取的补画格（只读；见 <see cref="SeamlessViewBackdrop"/>）。</summary>
+        internal static IReadOnlyList<IntVec3> BackdropCells => cells;
         private static readonly List<Material> materials = new List<Material>();
         private static readonly List<object> commands = new List<object>();
         private static readonly List<SeamlessTileGraph.NeighborInfo> drawnNeighbors =
@@ -159,6 +167,7 @@ namespace RimExodusBorderless
 
                 RebuildIfNeeded(map, view);
                 for (var i = 0; i < commands.Count; i++) drawCommands.Add(commands[i]);
+                for (var i = 0; i < waterCommands.Count; i++) drawCommands.Add(waterCommands[i]);
 
                 if (CameraRange.ProbeEnabled && Time.realtimeSinceStartup - logTime > 20f)
                 {
@@ -346,6 +355,7 @@ namespace RimExodusBorderless
             var key = ComputeKey(map, view);
             if (key == cacheKey) return;
             cacheKey = key;
+            SeamlessViewBackdrop.Bumped();
 
             cells.Clear();
             materials.Clear();
@@ -366,6 +376,52 @@ namespace RimExodusBorderless
             }
 
             BuildMeshes();
+            // 2026-12-06：把补画区沿邻图方向再扩 2 格，让它的锯齿边藏到邻图自己的水面/浪面下面。
+            // 宿主在邻图之前绘制，扩出来的部分会被邻图覆盖，只有原本空着的那条缝会被垫上 —— 正是要的效果。
+            DilateIntoNeighbourArea(map, view);
+            BuildMeshes();
+        }
+
+        /// <summary>
+        /// 把已选中的补画格向四周扩 <see cref="DilateRadius"/> 格（只扩到「宿主自己没画、但邻图可能画了」的格）。
+        /// 目的：补画区原来的方形边界正好落在两片六边形之间，形成用户看到的锯齿；扩到邻图底下后边界被遮住。
+        /// </summary>
+        private static void DilateIntoNeighbourArea(Map host, CellRect view)
+        {
+            if (cells.Count == 0) return;
+            var seeds = new System.Collections.Generic.HashSet<IntVec3>(cells);
+            var additions = new System.Collections.Generic.List<IntVec3>();
+            foreach (var seed in seeds)
+            {
+                for (var dz = -DilateRadius; dz <= DilateRadius; dz++)
+                for (var dx = -DilateRadius; dx <= DilateRadius; dx++)
+                {
+                    if (dx == 0 && dz == 0) continue;
+                    var x = seed.x + dx;
+                    var z = seed.z + dz;
+                    if (x < view.minX || x > view.maxX || z < view.minZ || z > view.maxZ) continue;
+                    var cell = new IntVec3(x, 0, z);
+                    if (seeds.Contains(cell)) continue;
+                    // 宿主自己画了的地方绝不覆盖（那是本图真实地形/水面）。
+                    if (x >= 0 && z >= 0 && x < host.Size.x && z < host.Size.z)
+                    {
+                        var hostDef = host.terrainGrid.TerrainAt(cell);
+                        if (hostDef != null && !hostDef.dontRender) continue;
+                    }
+
+                    additions.Add(cell);
+                }
+            }
+
+            for (var i = 0; i < additions.Count; i++)
+            {
+                var cell = additions[i];
+                if (!seeds.Add(cell)) continue;
+                var cellMaterial = MaterialFor(host, cell) ?? material;
+                if (cellMaterial == null) continue;
+                cells.Add(cell);
+                materials.Add(cellMaterial);
+            }
         }
 
         /// <summary>最近已画地形的材质（水面也照用）。半径与 <see cref="NearDrawn"/> 一致。</summary>
@@ -458,6 +514,195 @@ namespace RimExodusBorderless
                 Upload(bucket);
                 commands.Add(CreateCommand(bucket));
             }
+
+            // 2026-12-06：水深通道先关掉 —— 它让横扫掉到 24 fps（每帧重建 + 逐格 `NearDrawnDef`）。
+            // 要做完必须先把"格 → 最近地形 def"和颜色表都做成**跨重建复用的缓存**，否则别开。
+            if (WaterDepthPassEnabled) BuildWaterDepthPass();
+        }
+
+        // ------------------------------------------------------------------ 水深通道（2026-12-06）
+        //
+        // 【为什么必须补这一条】补画格用的是"最近已画地形"的**主通道**材质，画出来是没有涟漪/深度的
+        // 平水；周围真正的海水由 `SectionLayer_Watergen` 提交到 `SubcameraDefOf.WaterDepth` 才有起伏。
+        // 两者并排就是用户看到的"平水带 + 锯齿边"。所以同一批格要再画一遍深度通道。
+        //
+        // 【顶点颜色】照抄该图**真实 Watergen 子网格**的颜色/alpha（颜色里带水深与色调）；没有样本时
+        // 退化为白色 + alpha 255（alpha=0 会让 shader 的法线退化，实测发暗）。
+
+        private static readonly List<IntVec3> waterCells = new List<IntVec3>();
+        private static readonly Dictionary<Material, MeshBucket> waterBuckets =
+            new Dictionary<Material, MeshBucket>();
+        private static readonly List<MeshBucket> waterBucketOrder = new List<MeshBucket>();
+        private static readonly List<object> waterCommands = new List<object>();
+        private static Color32[] waterColorGrid;
+        private static int waterGridW;
+        private static int waterGridH;
+
+        private static void BuildWaterDepthPass()
+        {
+            waterCells.Clear();
+            waterCommands.Clear();
+            waterBucketOrder.Clear();
+            waterBuckets.Clear();
+            waterColorGrid = null;
+
+            if (cells.Count == 0) return;
+
+            for (var i = 0; i < cells.Count; i++)
+            {
+                var cell = cells[i];
+                var def = NearDrawnDef(materialMap, cell);
+                if (def == null || !def.IsWater) continue;
+                var depth = def.waterDepthMaterial;
+                if (depth == null) continue;
+                waterCells.Add(cell);
+                waterBuckets.TryGetValue(depth, out var bucket);
+                if (bucket != null) continue;
+                bucket = new MeshBucket { material = depth };
+                waterBuckets[depth] = bucket;
+                waterBucketOrder.Add(bucket);
+            }
+
+            if (waterCells.Count == 0) return;
+
+            BuildWaterColorGrid(materialMap);
+
+            var y = AltitudeLayer.Terrain.AltitudeFor() - 0.04f;
+            for (var i = 0; i < waterCells.Count; i++)
+            {
+                var cell = waterCells[i];
+                var def = NearDrawnDef(materialMap, cell);
+                if (def?.waterDepthMaterial == null) continue;
+                if (!waterBuckets.TryGetValue(def.waterDepthMaterial, out var bucket) || bucket == null) continue;
+
+                var n = bucket.verts.Count;
+                bucket.verts.Add(new Vector3(cell.x, y, cell.z));
+                bucket.verts.Add(new Vector3(cell.x, y, cell.z + 1));
+                bucket.verts.Add(new Vector3(cell.x + 1, y, cell.z + 1));
+                bucket.verts.Add(new Vector3(cell.x + 1, y, cell.z));
+                bucket.colors.Add(WaterColorAt(cell.x, cell.z));
+                bucket.colors.Add(WaterColorAt(cell.x, cell.z + 1));
+                bucket.colors.Add(WaterColorAt(cell.x + 1, cell.z + 1));
+                bucket.colors.Add(WaterColorAt(cell.x + 1, cell.z));
+                bucket.tris.Add(n);
+                bucket.tris.Add(n + 1);
+                bucket.tris.Add(n + 2);
+                bucket.tris.Add(n);
+                bucket.tris.Add(n + 2);
+                bucket.tris.Add(n + 3);
+            }
+
+            var layer = WaterDepthLayerId();
+            for (var i = 0; i < waterBucketOrder.Count; i++)
+            {
+                var bucket = waterBucketOrder[i];
+                if (bucket.tris.Count == 0) continue;
+                Upload(bucket);
+                waterCommands.Add(CreateCommand(bucket, layer));
+            }
+        }
+
+        /// <summary>抄本图真实 `SectionLayer_Watergen` 子网格的顶点颜色，形成一张按格索引的颜色表。</summary>
+        private static void BuildWaterColorGrid(Map host)
+        {
+            if (host == null) return;
+            var size = host.Size;
+            waterGridW = size.x;
+            waterGridH = size.z;
+            var grid = new Color32[size.x * size.z];
+            var seen = new HashSet<long>();
+            var sections = sectionsRef != null ? sectionsRef(host.mapDrawer) : null;
+
+            for (var i = 0; i < waterCells.Count; i++)
+            {
+                var section = host.mapDrawer?.SectionAt(waterCells[i]);
+                if (section == null) continue;
+                var rect = section.CellRect;
+                var key = ((long)rect.minX << 32) ^ (uint)rect.minZ;
+                if (!seen.Add(key)) continue;
+
+                var layers = layersRef != null ? layersRef(section) : null;
+                if (layers == null) continue;
+                for (var l = 0; l < layers.Count; l++)
+                {
+                    // `SectionLayer_Watergen` 是 internal，这里按类型名识别（水层＝地形层的子类，材质是 waterDepthMaterial）。
+                    var watergen = layers[l];
+                    if (watergen == null || watergen.GetType().Name != "SectionLayer_Watergen") continue;
+                    if (watergen.subMeshes == null) continue;
+                    for (var s = 0; s < watergen.subMeshes.Count; s++)
+                    {
+                        var sub = watergen.subMeshes[s];
+                        if (sub?.verts == null || sub.colors == null) continue;
+                        var count = Math.Min(sub.verts.Count, sub.colors.Count);
+                        for (var k = 0; k < count; k++)
+                        {
+                            var v = sub.verts[k];
+                            var x = (int)v.x;
+                            var z = (int)v.z;
+                            if (x < 0 || z < 0 || x >= waterGridW || z >= waterGridH) continue;
+                            var index = z * waterGridW + x;
+                            if (grid[index].a < sub.colors[k].a) grid[index] = sub.colors[k];
+                        }
+                    }
+                }
+            }
+
+            waterColorGrid = grid;
+        }
+
+        private static Color32 WaterColorAt(int x, int z)
+        {
+            var fallback = new Color32(255, 255, 255, 255);
+            if (waterColorGrid == null) return fallback;
+            if (x < 0 || z < 0 || x >= waterGridW || z >= waterGridH) return fallback;
+            var own = waterColorGrid[z * waterGridW + x];
+            if (own.a != 0) return own;
+
+            for (var r = 1; r <= 3; r++)
+            {
+                for (var dz = -r; dz <= r; dz++)
+                for (var dx = -r; dx <= r; dx++)
+                {
+                    if (Math.Abs(dx) != r && Math.Abs(dz) != r) continue;
+                    var nx = x + dx;
+                    var nz = z + dz;
+                    if (nx < 0 || nz < 0 || nx >= waterGridW || nz >= waterGridH) continue;
+                    var c = waterColorGrid[nz * waterGridW + nx];
+                    if (c.a != 0) return c;
+                }
+            }
+
+            return fallback;
+        }
+
+        private static int WaterDepthLayerId()
+        {
+            try
+            {
+                return SubcameraDefOf.WaterDepth != null ? SubcameraDefOf.WaterDepth.LayerId : 0;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        /// <summary>最近已画地形的 TerrainDef（与 <see cref="MaterialFor"/> 同一半径口径）。</summary>
+        private static TerrainDef NearDrawnDef(Map host, IntVec3 cell)
+        {
+            if (host == null) return null;
+            for (var radius = 1; radius <= NearDrawnRadius; radius++)
+            {
+                for (var dz = -radius; dz <= radius; dz++)
+                for (var dx = -radius; dx <= radius; dx++)
+                {
+                    if (Math.Abs(dx) != radius && Math.Abs(dz) != radius) continue;
+                    var def = DrawnDefAt(host, cell.x + dx, cell.z + dz);
+                    if (def != null) return def;
+                }
+            }
+
+            return null;
         }
 
         private static MeshBucket BucketFor(Material material)
@@ -546,13 +791,19 @@ namespace RimExodusBorderless
         /// <summary>构造一条 boxed 的 <c>TerrainDrawCommand</c>：世界坐标网格 + 单位矩阵（见 BuildMeshes）。</summary>
         private static object CreateCommand(MeshBucket bucket)
         {
+            return CreateCommand(bucket, 0);
+        }
+
+        /// <summary>同 <see cref="CreateCommand(MeshBucket)"/>，但可以指定渲染层（水深通道用）。</summary>
+        private static object CreateCommand(MeshBucket bucket, int renderLayer)
+        {
             // private 嵌套 struct：显式 nonPublic，避免 Activator 的可见性检查。
             var box = Activator.CreateInstance(commandType, true);
             meshField.SetValue(box, bucket.mesh);
             materialField.SetValue(box, bucket.material);
             matrixField.SetValue(box, Matrix4x4.identity);
             renderQueueField.SetValue(box, bucket.material.renderQueue);
-            renderLayerField.SetValue(box, 0);
+            renderLayerField.SetValue(box, renderLayer);
             sequenceField.SetValue(box, 0);
             return box;
         }
