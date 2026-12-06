@@ -140,6 +140,7 @@ namespace RimExodusBorderless
 
                 if (!TryPickWater(map, cell, dSelf, out var water, out var wc, out var lc))
                 {
+                    ProbeCamera(map, cell, dSelf, wc, lc, false);
                     if (sampleDump < 8)
                     {
                         sampleDump++;
@@ -155,6 +156,7 @@ namespace RimExodusBorderless
                 }
                 if (water == null) continue;
                 seaCells++;
+                ProbeCamera(map, cell, dSelf, wc, lc, true);
                 if (sampleDump < 8)
                 {
                     sampleDump++;
@@ -345,12 +347,71 @@ namespace RimExodusBorderless
         /// 这一格该不该写成水：采样本图 + 各邻图的真实地形（跳过 void/dontRender），
         /// 只有"水占多数"才写（海岸/陆地夹缝仍交给烘焙兜底，避免在岸上铺水）。
         /// </summary>
+        /// <summary>dev 探针（`%TEMP%\rex-seamwater-probe`）：把视野附近的接缝格判定逐格写进 trace。</summary>
+        private static readonly bool ProbeCameraOn =
+            System.IO.File.Exists(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rex-seamwater-probe"));
+
+        private static void ProbeCamera(Map map, IntVec3 cell, float dSelf, int wc, int lc, bool picked)
+        {
+            if (!ProbeCameraOn) return;
+            try
+            {
+                var cd = Find.CameraDriver;
+                if (cd == null) return;
+                var view = cd.CurrentViewRect;
+                const int margin = 30;
+                if (cell.x < view.minX - margin || cell.x > view.maxX + margin) return;
+                if (cell.z < view.minZ - margin || cell.z > view.maxZ + margin) return;
+                TerrainDef near = null;
+                if (nearestWhole != null)
+                {
+                    var idx = map.cellIndices.CellToIndex(cell);
+                    if (idx >= 0 && idx < nearestWhole.Length) near = nearestWhole[idx];
+                }
+
+                TerrainDef hostDef = null;
+                try { hostDef = map.terrainGrid.TerrainAt(cell); } catch { }
+                SeamWaterTrace.Write("probeCam " + cell.x + "," + cell.z + " d=" + dSelf.ToString("F2")
+                                     + " water=" + wc + " land=" + lc
+                                     + " nearest=" + (near != null ? near.defName : "null")
+                                     + " host=" + (hostDef != null ? hostDef.defName : "?")
+                                     + " picked=" + (picked ? 1 : 0));
+            }
+            catch
+            {
+            }
+        }
+
         private static bool TryPickWater(Map map, IntVec3 cell, float dSelf, out TerrainDef water,
             out int waterCount, out int landCount)
         {
             water = null;
             waterCount = 0;
             landCount = 0;
+
+            // 2026-12-06 下午：先用**本图自己的最近实例地形**判海/陆。
+            // 原来只看 5×5 多数票（本图 + 所有邻图混在一起数）。邻图在重叠区的海岸线是各自独立生成的，
+            // 它们投的"陆地票"会把本图自己的开阔海否掉：实测用户 7 图存档 map 0/1/3/5/6 的接缝带
+            // sea=0、wrote=0（一格水都没补），于是 void 圈仍是 `RimExodus_Void` —— Waves 只认
+            // WaterOceanDeep/Shallow 为海，把 void 当陆地，沿六边形边画出一圈假海岸/浪花，
+            // 就是用户报的"一半是水面，一半是波浪"。
+            //
+            // 本图 BFS 的"最近实例地形"是该位置最直接的证据（接缝格离本图多边形 ≤12 格），
+            // 它若是 Waves 认得的海洋 def → 直接判海，不再让邻图的陆地票翻盘。
+            if (nearestWhole != null)
+            {
+                var idx = map.cellIndices.CellToIndex(cell);
+                if (idx >= 0 && idx < nearestWhole.Length)
+                {
+                    var near = nearestWhole[idx];
+                    if (IsWaveOcean(near))
+                    {
+                        water = near;
+                        waterCount += 3;
+                        return true;
+                    }
+                }
+            }
 
             Sample(map, cell, ref waterCount, ref landCount, ref water);
 
