@@ -39,6 +39,18 @@ namespace RimExodusBorderless
         private const int SeedSalt = 0x5EA17;
         private static int probeLogged;
 
+        /// <summary>世界种子（同一世界内所有地图一致；不同世界地形不同）。读不到时退回常量。</summary>
+        private static int WorldSeed()
+        {
+            try
+            {
+                var seedString = Current.Game?.World?.info?.seedString;
+                if (!string.IsNullOrEmpty(seedString)) return GenText.StableStringHash(seedString) ^ SeedSalt;
+            }
+            catch { }
+            return SeedSalt;
+        }
+
         internal static bool Apply(Map map)
         {
             try
@@ -69,7 +81,7 @@ namespace RimExodusBorderless
                     return true;
 
                 var origin = parent != null ? parent.tileOrigin : UnityEngine.Vector2.zero;
-                var seed = SeedSalt;
+                var seed = WorldSeed();
 
                 var elevation = BuildElevationModule(seed);
                 var fertility = BuildFertilityModule(seed + 7);

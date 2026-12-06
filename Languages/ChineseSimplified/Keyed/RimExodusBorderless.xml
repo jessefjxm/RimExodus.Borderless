@@ -33,7 +33,7 @@
   <RimExodusBorderless_SettingsSectionBudgetPerFrame>每帧重建网格段数：{0}</RimExodusBorderless_SettingsSectionBudgetPerFrame>
 
   <RimExodusBorderless_SettingsDetWorldGenLabel>世界坐标确定性地形（实验，只影响新生成的地块图）</RimExodusBorderless_SettingsDetWorldGenLabel>
-  <RimExodusBorderless_SettingsDetWorldGenTip>原版每张地图用各自的随机噪声生成高度/肥力，所以相邻两张无缝图在重叠区的地形和岩体形状对不上——六边形边上会出现岩石被切断、礁石浪圈错位。开启后所有无缝图共用同一套噪声、按"本地格 + 该图的全局原点"的世界坐标采样，重叠区的地形/海岸线/岩体形状天然一致，接近"同一张大地图切块"。\n\n限制：只影响开启后新生成的地块图（旧图不追溯）；岩石类型和玩家挖建仍按各自地图独立；跳过原版生成步骤会改变该图的随机序列，所以同一地图与不开时生成的内容不同。默认：关（实验）。</RimExodusBorderless_SettingsDetWorldGenTip>
+  <RimExodusBorderless_SettingsDetWorldGenTip>原版每张地图用各自的随机噪声生成高度/肥力，所以相邻两张无缝图在重叠区的地形和岩体形状对不上——六边形边上会出现岩石被切断、礁石浪圈错位。开启后所有无缝图共用同一套噪声、按"本地格 + 该图的全局原点"的世界坐标采样，重叠区的地形/海岸线/岩体形状天然一致，接近"同一张大地图切块"。\n\n限制：只影响**之后新生成**的地图（旧图不追溯）；生物群系、洞穴和岩石种类仍按各自 tile 决定，所以同点位仍可能有少量（约 10–25%）地形差异；玩家挖建不跨图同步；跳过原版生成步骤会改变该图的随机序列。默认：开。</RimExodusBorderless_SettingsDetWorldGenTip>
 
   <RimExodusBorderless_SettingsSeamBakeLabel>接缝一圈的虚空垫底（修地图边界黑带）</RimExodusBorderless_SettingsSeamBakeLabel>
   <RimExodusBorderless_SettingsSeamBakeTip>每张无缝图的多边形外都铺着透明的"虚空"地形，什么都不画。当对岸是水面时（水面边缘渐隐、本身透明），镜头清色就会从缝里透出来，成为沿接缝的一条深色带。开启后（默认），本包在地形层烘焙前把"被邻图覆盖到的虚空格"临时写成要垫的地形，让原版按那块材质烘焙，随后立即还原——地形数据、寻路、存档都不受影响。只处理有无缝邻居的地图。\n\n性能 A/B：它在这些图每次重建地形层时都会跑，曾在超远视野下被怀疑拖帧；可关掉对比。默认：开。</RimExodusBorderless_SettingsSeamBakeTip>
@@ -52,3 +52,4 @@
 
   <RimExodusBorderless_SeamlessTileMapLabel>无缝地块</RimExodusBorderless_SeamlessTileMapLabel>
 </LanguageData>
+

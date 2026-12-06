@@ -50,6 +50,7 @@ namespace RimExodusBorderless
             RegisterManualPatches(harmony);
             Patch_CrossMapMeleeGuard.Install(harmony);
             Patch_SpecialTreesSeamlessGuard.Install(harmony);
+            SeamTerrainDump.Install(harmony);
 
             Log.Message("[RimExodus.Borderless] build=backport-1.1.0");
             Log.Message("[RimExodus.Borderless] loaded. GetPatchedMethods: "

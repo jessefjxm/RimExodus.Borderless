@@ -1,0 +1,189 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using HarmonyLib;
+using RimExodus;
+using RimWorld;
+using Verse;
+
+namespace RimExodusBorderless
+{
+    /// <summary>
+    /// **dev-only** 接缝内容一致性 dump（`%TEMP%\rex-seamdump` 存在时，每 300 帧写一次 `%TEMP%\rex-seamdump.txt`）。
+    ///
+    /// 【为什么比较 base snapshot】两张图的六边形多边形是**互斥**的（每个世界格只属于一张图），
+    /// 活地形在对方多边形内被裁成 void，没法逐格比。RimExodus 在 389 裁 void 之前为每张图保留了
+    /// **完整方形的基础快照**（terrain/building/roof），它才是"同一世界位置上两张图各自生成了什么"。
+    /// 所以这里按 `local = hostCell - offset` 映射，比较两张图快照在重叠区的逐格内容。
+    ///
+    /// 输出每个邻居一行：terrain compared/same/diff/diffPct、rock same/diff + 3 个样例。
+    /// 判据：世界坐标确定性生成开启后，diffPct 应显著低于关闭时（至少高度决定的地形/海岸线要一致）。
+    /// </summary>
+    internal static class SeamTerrainDump
+    {
+        private static readonly string FlagPath = Path.Combine(Path.GetTempPath(), "rex-seamdump");
+        private static readonly string OutPath = Path.Combine(Path.GetTempPath(), "rex-seamdump.txt");
+        private static int lastFrame = -9999;
+        private static readonly List<SeamlessTileGraph.NeighborInfo> neighbors =
+            new List<SeamlessTileGraph.NeighborInfo>();
+
+        private static Type mapDataType;
+        private static MethodInfo terrainSnapshotMethod;
+        private static MethodInfo buildingSnapshotMethod;
+
+        internal static void Install(Harmony harmony)
+        {
+            try
+            {
+                var target = AccessTools.Method(typeof(CameraDriver), nameof(CameraDriver.Update));
+                if (target == null) return;
+                harmony.Patch(target, postfix: new HarmonyMethod(AccessTools.Method(typeof(SeamTerrainDump), nameof(Postfix))));
+
+                mapDataType = AccessTools.TypeByName("RimExodus.SeamlessMapData");
+                if (mapDataType != null)
+                {
+                    terrainSnapshotMethod = AccessTools.Method(mapDataType, "GetBaseTerrainSnapshot", new[] { typeof(Map) });
+                    buildingSnapshotMethod = AccessTools.Method(mapDataType, "GetBaseBuildingSnapshot", new[] { typeof(Map) });
+                }
+            }
+            catch (Exception error)
+            {
+                Log.Warning("[RimExodus.Borderless] seam terrain dump not installed: " + error.Message);
+            }
+        }
+
+        private static void Postfix()
+        {
+            if (UnityEngine.Time.frameCount - lastFrame < 300) return;
+            lastFrame = UnityEngine.Time.frameCount;
+            try
+            {
+                if (!File.Exists(FlagPath)) return;
+                Dump();
+            }
+            catch (Exception error)
+            {
+                try { File.AppendAllText(OutPath, "dump failed: " + error.Message + "\n"); } catch { }
+            }
+        }
+
+        private static TerrainDef[] Snapshot(Map map, MethodInfo method)
+        {
+            if (map == null || method == null) return null;
+            try { return method.Invoke(null, new object[] { map }) as TerrainDef[]; }
+            catch { return null; }
+        }
+
+        private static ThingDef[] BuildingSnapshot(Map map)
+        {
+            if (map == null || buildingSnapshotMethod == null) return null;
+            try { return buildingSnapshotMethod.Invoke(null, new object[] { map }) as ThingDef[]; }
+            catch { return null; }
+        }
+
+        private static void Dump()
+        {
+            var host = Find.CurrentMap;
+            if (host == null || host.Disposed) return;
+            var hostTile = host.Tile;
+            if (!hostTile.Valid) return;
+
+            neighbors.Clear();
+            SeamlessTileGraph.PopulateNeighbors(host, neighbors);
+
+            var sb = new StringBuilder();
+            sb.Append("# seam snapshot dump t=").Append(UnityEngine.Time.realtimeSinceStartup.ToString("F1"))
+              .Append(" host=").Append(host.uniqueID)
+              .Append(" tile=").Append(hostTile.tileId)
+              .Append(" neighbours=").Append(neighbors.Count).Append('\n');
+
+            var hostTerrain = Snapshot(host, terrainSnapshotMethod);
+            var hostBuilding = BuildingSnapshot(host);
+            if (hostTerrain == null)
+            {
+                sb.Append("host snapshot missing\n");
+                File.WriteAllText(OutPath, sb.ToString());
+                return;
+            }
+
+            var hostIndices = host.cellIndices;
+            for (var n = 0; n < neighbors.Count; n++)
+            {
+                var nv = neighbors[n];
+                var nb = nv.map;
+                if (nb == null || nb.Disposed) continue;
+                try
+                {
+                    var nbTerrain = Snapshot(nb, terrainSnapshotMethod);
+                    var nbBuilding = BuildingSnapshot(nb);
+                    if (nbTerrain == null)
+                    {
+                        sb.Append("nv=").Append(nb.uniqueID).Append(" snapshot missing\n");
+                        continue;
+                    }
+
+                    var nbIndices = nb.cellIndices;
+                    var tCompared = 0;
+                    var tSame = 0;
+                    var tDiff = 0;
+                    var bCompared = 0;
+                    var bSame = 0;
+                    var bDiff = 0;
+                    var samples = new List<string>(4);
+
+                    foreach (var cell in host.AllCells)
+                    {
+                        var local = new IntVec3(cell.x - nv.offset.x, 0, cell.z - nv.offset.z);
+                        if (!local.InBounds(nb)) continue;
+                        var hi = hostIndices.CellToIndex(cell);
+                        var ni = nbIndices.CellToIndex(local);
+                        if (hi < 0 || hi >= hostTerrain.Length || ni < 0 || ni >= nbTerrain.Length) continue;
+                        var a = hostTerrain[hi];
+                        var b = nbTerrain[ni];
+                        if (a == null || b == null) continue;
+                        tCompared++;
+                        if (a == b) tSame++;
+                        else
+                        {
+                            tDiff++;
+                            if (samples.Count < 3)
+                                samples.Add("  tdiff@" + cell.x + "," + cell.z + " host=" + a.defName + " nb=" + b.defName);
+                        }
+
+                        if (hostBuilding != null && nbBuilding != null && hi < hostBuilding.Length && ni < nbBuilding.Length)
+                        {
+                            var ba = hostBuilding[hi];
+                            var bb = nbBuilding[ni];
+                            bCompared++;
+                            if (ba == bb) bSame++;
+                            else
+                            {
+                                bDiff++;
+                                if (samples.Count < 3)
+                                    samples.Add("  bdiff@" + cell.x + "," + cell.z + " host=" + (ba?.defName ?? "null") + " nb=" + (bb?.defName ?? "null"));
+                            }
+                        }
+                    }
+
+                    var tp = tCompared > 0 ? tDiff * 100.0 / tCompared : 0.0;
+                    var bp = bCompared > 0 ? bDiff * 100.0 / bCompared : 0.0;
+                    sb.Append("nv=").Append(nb.uniqueID)
+                      .Append(" offset=").Append(nv.offset.x).Append(',').Append(nv.offset.z)
+                      .Append(" terrain=").Append(tCompared).Append('/').Append(tSame).Append('/').Append(tDiff)
+                      .Append(" tDiffPct=").Append(tp.ToString("F1"))
+                      .Append(" rock=").Append(bCompared).Append('/').Append(bSame).Append('/').Append(bDiff)
+                      .Append(" bDiffPct=").Append(bp.ToString("F1")).Append('\n');
+                    for (var i = 0; i < samples.Count; i++) sb.Append(samples[i]).Append('\n');
+                }
+                catch (Exception error)
+                {
+                    sb.Append("nv=").Append(nb.uniqueID).Append(" dump failed: ").Append(error.Message).Append('\n');
+                }
+            }
+
+            File.WriteAllText(OutPath, sb.ToString());
+        }
+    }
+}

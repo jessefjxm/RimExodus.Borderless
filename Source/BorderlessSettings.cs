@@ -112,7 +112,7 @@ namespace RimExodusBorderless
         /// 按 `本地格 + tileOrigin` 的世界坐标采样，重叠区的地形/岩体形状天然对齐。
         /// 只影响开启后**新生成**的地块图；岩石类型、玩家修改仍按各自地图独立。
         /// </summary>
-        public bool deterministicWorldGen = false;
+        public bool deterministicWorldGen = true;
 
         /// <summary>
         /// 自动加载环数（2026-11-30，默认 1，范围 0–5）。0 = 不预生成（纯主 mod 行为）；
@@ -205,9 +205,10 @@ namespace RimExodusBorderless
             Scribe_Values.Look(ref seamGapWater, "seamGapWater", true);
             Scribe_Values.Look(ref neighborSectionBudget, "neighborSectionBudget", true);
             Scribe_Values.Look(ref neighborSectionBudgetPerFrame, "neighborSectionBudgetPerFrame", 6);
-            Scribe_Values.Look(ref deterministicWorldGen, "deterministicWorldGen", false);
+            Scribe_Values.Look(ref deterministicWorldGen, "deterministicWorldGen", true);
             autoLoadRing = autoLoadRing < 0 ? 0 : (autoLoadRing > 5 ? 5 : autoLoadRing);
             base.ExposeData();
         }
     }
 }
+
