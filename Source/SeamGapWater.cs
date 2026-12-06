@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using HarmonyLib;
 using RimExodus;
 using RimWorld;
 using RimWorld.Planet;
@@ -35,8 +36,13 @@ namespace RimExodusBorderless
     /// </summary>
     internal static class SeamGapWater
     {
-        /// <summary>只处理接缝带外侧这么多格以内的 void（夹缝本体是 1–2 格）。</summary>
-        private const float StripRadius = 3f;
+        /// <summary>
+        /// 只处理接缝带外侧这么多格以内的 void（夹缝本体是 1–2 格）。
+        /// 2026-12-06 实测：只补 3 格时 Waves 会在这圈水的边缘画一圈**假海岸**（亮带），
+        /// 所以放宽到 24 格——让宿主图的岸线场在整条接缝带里都看到海；多出来的部分由
+        /// `Patch_SeamGapRenderHide` 在"邻图会画"的格子上临时隐藏，不会和邻图叠画。
+        /// </summary>
+        private const float StripRadius = 24f;
 
         /// <summary>判海/取水地形的采样半径（切比雪夫）。</summary>
         private const int SampleRadius = 2;
@@ -47,32 +53,42 @@ namespace RimExodusBorderless
         private static readonly List<Vector2> hostVerts = new List<Vector2>();
         private static readonly Dictionary<int, List<Vector2>> neighborVerts = new Dictionary<int, List<Vector2>>();
 
-        private static TerrainDef fallbackWater;
+        private static TerrainDef voidDef;
+        private static TerrainDef VoidDef => voidDef ??= DefDatabase<TerrainDef>.GetNamedSilentFail("RimExodus_Void");
 
-        /// <summary>把一张图的夹缝 void 格实体化。返回写入格数；返回 -1 表示这张图不适用（无地块/无邻图/异常）。</summary>
-        internal static int Normalize(Map map)
+        /// <summary>把一张图的夹缝 void 格实体化。返回写入格数；返回 -1 表示这张图不适用（原因写进 detail）。</summary>
+        internal static int Normalize(Map map, out string detail)
         {
-            if (map == null || map.Disposed) return -1;
+            detail = null;
+            if (map == null || map.Disposed) { detail = "map null/disposed"; return -1; }
             var tile = map.Tile;
-            if (!tile.Valid) return -1;
+            if (!tile.Valid) { detail = "tile invalid"; return -1; }
             var grid = map.terrainGrid;
-            if (grid == null || grid.topGrid == null) return -1;
+            if (grid == null || grid.topGrid == null) { detail = "terrainGrid null"; return -1; }
+
+            if (map.uniqueID == 0)
+            {
+                var probe = DefDatabase<TerrainDef>.GetNamedSilentFail("WaterOceanDeep");
+                SeamWaterTrace.Write("probe WaterOceanDeep=" + (probe != null ? probe.defName : "null")
+                                     + " waveOcean=" + IsWaveOcean(probe)
+                                     + " pass=" + (probe != null ? probe.passability.ToString() : "-"));
+            }
 
             var worldTile = tile.tileId;
             var size = map.Size.x;
-            if (size <= 0) return -1;
+            if (size <= 0) { detail = "size<=0"; return -1; }
 
             var band = SeamlessPolygonGeometry.BuildSeamBand(worldTile, size);
-            if (band == null || band.Band == null) return -1;
+            if (band == null || band.Band == null) { detail = "band null"; return -1; }
 
             hostVerts.Clear();
             var hv = SeamlessPolygonGeometry.BuildPolygonVertices(worldTile, size);
-            if (hv == null || hv.Count < 3) return -1;
+            if (hv == null || hv.Count < 3) { detail = "polygon<3"; return -1; }
             hostVerts.AddRange(hv);
 
             neighbors.Clear();
             SeamlessTileGraph.PopulateNeighbors(map, neighbors);
-            if (neighbors.Count == 0) return 0;
+            if (neighbors.Count == 0) { detail = "no neighbours"; return 0; }
 
             neighborVerts.Clear();
             for (var i = 0; i < neighbors.Count; i++)
@@ -87,27 +103,67 @@ namespace RimExodusBorderless
             }
 
             var written = 0;
+            var voidCells = 0;
+            var nearCells = 0;
+            var ownedCells = 0;
+            var seaCells = 0;
+            var sampleDump = 0;
             var cells = map.AllCells;
             foreach (var cell in cells)
             {
                 if (!SeamlessPolygonGeometry.IsVoidCell(band, worldTile, size, cell)) continue;
+                voidCells++;
 
                 var px = cell.x + 0.5f;
                 var pz = cell.z + 0.5f;
                 var dSelf = DistanceToPolygon(hostVerts, px, pz);
                 if (dSelf > StripRadius) continue;
+                nearCells++;
 
-                if (!OwnedBySelf(map, cell, dSelf)) continue;
-                if (!TryPickWater(map, cell, dSelf, out var water)) continue;
+                // 实验（2026-12-06 10:3x）：不再按"邻图是否覆盖"过滤——宿主自己的 Waves 只看得见
+                // 本图 terrainGrid，邻图覆盖的那几格在宿主这边仍是 void，会被它当海岸线画一圈亮边。
+                // 先验证"填满接缝带 → 亮边消失"，再决定要不要按覆盖裁剪。
+                // if (!OwnedBySelf(map, cell, dSelf)) continue;
+                ownedCells++;
+
+                if (!TryPickWater(map, cell, dSelf, out var water, out var wc, out var lc))
+                {
+                    if (sampleDump < 8)
+                    {
+                        sampleDump++;
+                        SeamWaterTrace.Write("skip near " + cell.x + "," + cell.z
+                                             + " d=" + dSelf.ToString("F2")
+                                             + " water=" + wc + " land=" + lc
+                                             + " def=" + (water != null ? water.defName : "null")
+                                             + " isWater=" + (water != null && water.IsWater)
+                                             + " pass=" + (water != null ? water.passability.ToString() : "-")
+                                             + " fly=" + (water != null && water.forcePassableByFlyingPawns));
+                    }
+                    continue;
+                }
                 if (water == null) continue;
+                seaCells++;
+                if (sampleDump < 8)
+                {
+                    sampleDump++;
+                    SeamWaterTrace.Write("pick " + cell.x + "," + cell.z + " d=" + dSelf.ToString("F2")
+                                         + " def=" + water.defName + " water=" + wc + " land=" + lc);
+                }
 
                 var index = map.cellIndices.CellToIndex(cell);
                 if (index < 0 || index >= grid.topGrid.Length) continue;
-                Write(map, cell, water);
-                CopyLook(map, cell, index);
+                // 直接写 topGrid（不走 SetTerrain）：这里一次要写几千格，path/region/fertility 的副作用
+                // 对"只给渲染与岸线场看的水"没有意义；渲染脏标单独打。
+                grid.topGrid[index] = water;
+                map.mapDrawer.MapMeshDirty(cell, MapMeshFlagDefOf.Terrain, true, false);
+                // 只给可见接缝带（<=5 格）抄污染/颜色：更外围会被邻图盖住，抄了也看不见且很贵。
+                if (dSelf <= 5f) CopyLook(map, cell, index);
                 written++;
             }
 
+            detail = "ok band=" + band.Band.Count + " n=" + neighbors.Count
+                     + " void=" + voidCells + " near=" + nearCells
+                     + " own=" + ownedCells + " sea=" + seaCells;
             return written;
         }
 
@@ -121,10 +177,41 @@ namespace RimExodusBorderless
             ColorDef color = null;
             var water = 0;
             var pollutedWater = 0;
+
+            // 先看本图（宿主）自己：夹缝紧邻的是宿主的海，污染/颜色应当跟宿主这一侧一致。
+            // 只有宿主附近没有真实水（整段都是 void）时，才退而参考邻图。
+            ScanLook(map, cell, ref color, ref water, ref pollutedWater);
+            if (water < 3)
+            {
+                for (var i = 0; i < neighbors.Count; i++)
+                {
+                    var nm = neighbors[i].map;
+                    if (nm == null || nm.Disposed) continue;
+                    var offset = neighbors[i].offset;
+                    var local = new IntVec3(cell.x - offset.x, 0, cell.z - offset.z);
+                    if (!local.InBounds(nm)) continue;
+                    ScanLook(nm, local, ref color, ref water, ref pollutedWater);
+                }
+            }
+
+            if (color != null && grid.colorGrid != null && index < grid.colorGrid.Length)
+                grid.colorGrid[index] = color;
+
+            if (map.pollutionGrid != null && water > 0)
+            {
+                var polluted = pollutedWater * 2 >= water;
+                if (map.pollutionGrid.IsPolluted(cell) != polluted)
+                    map.pollutionGrid.SetPolluted(cell, polluted, true);
+            }
+        }
+
+        private static void ScanLook(Map map, IntVec3 center, ref ColorDef color, ref int water, ref int pollutedWater)
+        {
+            var grid = map.terrainGrid;
             for (var dz = -2; dz <= 2; dz++)
             for (var dx = -2; dx <= 2; dx++)
             {
-                var c = new IntVec3(cell.x + dx, 0, cell.z + dz);
+                var c = new IntVec3(center.x + dx, 0, center.z + dz);
                 if (!c.InBounds(map)) continue;
                 var ci = map.cellIndices.CellToIndex(c);
                 TerrainDef def;
@@ -140,16 +227,6 @@ namespace RimExodusBorderless
                     if (map.pollutionGrid != null && map.pollutionGrid.IsPolluted(c)) pollutedWater++;
                 }
             }
-
-            if (color != null && grid.colorGrid != null && index < grid.colorGrid.Length)
-                grid.colorGrid[index] = color;
-
-            if (map.pollutionGrid != null && water > 0)
-            {
-                var polluted = pollutedWater * 2 >= water;
-                if (map.pollutionGrid.IsPolluted(cell) != polluted)
-                    map.pollutionGrid.SetPolluted(cell, polluted, true);
-            }
         }
 
         /// <summary>按"到各自多边形的距离"判归属：邻图更近（或在邻图多边形内）就不写，交给邻图画。</summary>
@@ -159,7 +236,7 @@ namespace RimExodusBorderless
             {
                 var nm = neighbors[i].map;
                 if (nm == null || nm.Disposed) continue;
-                if (!neighborVerts.TryGetValue(nm.uniqueID, out var vs) || vs.Count < 3) continue;
+                neighborVerts.TryGetValue(nm.uniqueID, out var vs);
 
                 var offset = neighbors[i].offset;
                 var local = new IntVec3(cell.x - offset.x, 0, cell.z - offset.z);
@@ -168,12 +245,20 @@ namespace RimExodusBorderless
                 var lx = local.x + 0.5f;
                 var lz = local.z + 0.5f;
                 // 邻图多边形内：邻图会正常画这块地形，不需要我们补。
-                if (SeamlessPolygonGeometry.ContainsPointAt(vs, lx, lz)) return false;
+                if (vs != null && vs.Count >= 3 && SeamlessPolygonGeometry.ContainsPointAt(vs, lx, lz))
+                    return false;
 
-                var dOther = DistanceToPolygon(vs, lx, lz);
-                if (dOther < dSelf - 0.05f) return false;
-                // 距离相同（中线上）时用 uniqueID 定序，保证只写一次。
-                if (Mathf.Abs(dOther - dSelf) <= 0.05f && nm.uniqueID < map.uniqueID) return false;
+                // 邻图这一格已经有真实地形（非 void）：邻图会画，不用补。
+                var def = SafeTerrainAt(nm, local);
+                if (def != null && !def.dontRender && def != VoidDef) return false;
+
+                // 邻图也够得着这一格（同样落在它的接缝带附近）时，用 uniqueID 定一个owner，
+                // 避免两张图各写一份、在世界坐标里叠出双层水面。
+                if (vs != null && vs.Count >= 3 && nm.uniqueID < map.uniqueID)
+                {
+                    var dOther = DistanceToPolygon(vs, lx, lz);
+                    if (dOther <= StripRadius) return false;
+                }
             }
 
             return true;
@@ -183,11 +268,12 @@ namespace RimExodusBorderless
         /// 这一格该不该写成水：采样本图 + 各邻图的真实地形（跳过 void/dontRender），
         /// 只有"水占多数"才写（海岸/陆地夹缝仍交给烘焙兜底，避免在岸上铺水）。
         /// </summary>
-        private static bool TryPickWater(Map map, IntVec3 cell, float dSelf, out TerrainDef water)
+        private static bool TryPickWater(Map map, IntVec3 cell, float dSelf, out TerrainDef water,
+            out int waterCount, out int landCount)
         {
             water = null;
-            var waterCount = 0;
-            var landCount = 0;
+            waterCount = 0;
+            landCount = 0;
 
             Sample(map, cell, ref waterCount, ref landCount, ref water);
 
@@ -199,40 +285,29 @@ namespace RimExodusBorderless
                 var local = new IntVec3(cell.x - offset.x, 0, cell.z - offset.z);
                 if (!local.InBounds(nm)) continue;
 
-                // 邻图在这一世界格的地形若是水，优先用它：保证和邻图接下来画的那一侧材质一致。
+                // 邻图在这一世界格的地形若是「Waves 认得的海洋 def」，优先用它（与邻图那一侧一致）。
                 var exact = SafeTerrainAt(nm, local);
-                if (IsSafeWater(exact)) water = exact;
+                if (IsWaveOcean(exact)) water = exact;
 
                 Sample(nm, local, ref waterCount, ref landCount, ref water);
             }
 
-            if (water == null)
-            {
-                fallbackWater ??= SafeWaterByName("WaterOceanDeep") ?? SafeWaterByName("WaterDeep");
-                water = fallbackWater;
-            }
-
-            if (water == null || !water.IsWater) return false;
+            if (water == null) return false;
             return waterCount >= 3 && waterCount >= landCount;
         }
 
         /// <summary>
-        /// 只能写"深水"：`IsWater` 但可通行/可架桥的水（`WaterShallow` / `WaterOceanShallow` 一类，
-        /// 带 Walkable/Bridgeable affordance）会把夹缝格变成可走，等于在六边形边界上开口子。
+        /// Waves 的 `ShoreField.Classify` 只把 `WaterOceanDeep` / `WaterOceanShallow` 当成海洋（kind 2），
+        /// 其它水体一律按陆地处理。所以要让 Waves 把夹缝当成海的一部分，只能写这两个 def 之一。
+        ///
+        /// 这里**刻意不加 passability 约束**：本机 130-mod 环境里可走水 mod 会把 `WaterOceanDeep`
+        /// 改成 Standable；夹缝跟周围海水用同一个 def 才是正确的（写自定义的"不可通行水"反而会被
+        /// Waves 当陆地、也不会被其它 mod 认成正常海水）。
         /// </summary>
-        private static bool IsSafeWater(TerrainDef def)
+        private static bool IsWaveOcean(TerrainDef def)
         {
-            return def != null
-                   && !def.dontRender
-                   && def.IsWater
-                   && def.passability == Traversability.Impassable
-                   && !def.forcePassableByFlyingPawns;
-        }
-
-        private static TerrainDef SafeWaterByName(string defName)
-        {
-            var def = DefDatabase<TerrainDef>.GetNamedSilentFail(defName);
-            return IsSafeWater(def) ? def : null;
+            return def != null && !def.dontRender
+                   && (def.defName == "WaterOceanDeep" || def.defName == "WaterOceanShallow");
         }
 
         private static void Sample(Map map, IntVec3 center, ref int water, ref int land, ref TerrainDef firstWater)
@@ -249,8 +324,8 @@ namespace RimExodusBorderless
                 if (def.IsWater)
                 {
                     water++;
-                    // 只把"深水/不可通行"的水当候选；浅水可走，不能写进夹缝。
-                    if (firstWater == null && IsSafeWater(def)) firstWater = def;
+                    // 只把 Waves 认得的海洋 def 当候选（其它水会被它按陆地处理）。
+                    if (firstWater == null && IsWaveOcean(def)) firstWater = def;
                 }
                 else
                 {
@@ -309,35 +384,68 @@ namespace RimExodusBorderless
     }
 
     /// <summary>
-    /// 接缝夹缝格实体化的调度器：每张图只跑一次（读档/新图后自动重跑；已写过的格不是 void，天然幂等）。
+    /// 接缝夹缝格实体化的调度器（Harmony 版）。
+    ///
+    /// 为什么不用 GameComponent：2026-12-06 实测本包新增的 GameComponent 没有进 `Game.components`
+    /// （同一程序集里的补丁正常绑上、组件却一次都没 tick；最可能是 `GenTypes` 的子类缓存早于本程序集加载），
+    /// 改挂 `TickManager.DoSingleTick` 的 Postfix —— 每 tick 一次、成本是一次 int 比较。
     /// </summary>
-    public class BorderlessSeamGapWater : GameComponent
+    [HarmonyPatch(typeof(TickManager), nameof(TickManager.DoSingleTick))]
+    internal static class Patch_SeamGapWaterTick
     {
         private const int IntervalTicks = 120;
 
-        private readonly HashSet<int> normalized = new HashSet<int>();
-        private int nextTick;
-        private int lastTicks = -1;
+        private static readonly HashSet<int> normalized = new HashSet<int>();
+        private static readonly HashSet<int> logged = new HashSet<int>();
+        private static int nextTick;
+        private static int lastTicks = -1;
+        private static int ticksSeen;
 
-        public BorderlessSeamGapWater(Game game) { }
+        private static void Trace(string line) => SeamWaterTrace.Write(line);
 
-        public override void ExposeData()
+        private static void DumpGrid(Map map, int cx, int cz)
         {
-            // 运行态：读档后从零开始，已写进存档的水格会被 IsVoidCell 过滤掉。
-            normalized.Clear();
-            nextTick = 0;
-            lastTicks = -1;
+            try
+            {
+                var sb = new System.Text.StringBuilder();
+                for (var z = cz - 14; z <= cz + 14; z++)
+                {
+                    for (var x = cx - 18; x <= cx + 18; x++)
+                    {
+                        var c = new IntVec3(x, 0, z);
+                        if (!c.InBounds(map)) { sb.Append(' '); continue; }
+                        var d = map.terrainGrid.TerrainAt(c);
+                        char ch;
+                        if (d == null) ch = '?';
+                        else if (d.dontRender) ch = 'v';
+                        else if (d.IsWater) ch = d.defName == "WaterOceanDeep" ? 'W' : 'w';
+                        else if (d.defName.IndexOf("Sand", StringComparison.OrdinalIgnoreCase) >= 0) ch = 's';
+                        else ch = '.';
+                        sb.Append(ch);
+                    }
+                    sb.Append('\n');
+                }
+                SeamWaterTrace.Write("grid around 5,110:\n" + sb);
+            }
+            catch (Exception ex)
+            {
+                SeamWaterTrace.Write("grid failed: " + ex.Message);
+            }
         }
 
-        public override void GameComponentTick()
+        private static void Postfix()
         {
-            if (!BorderlessSettings.MasterEnabled) return;
+            ticksSeen++;
+            if (ticksSeen <= 3 || ticksSeen % 600 == 0)
+                Trace("postfix tick#" + ticksSeen + " game=" + (Current.Game != null));
+            if (!BorderlessSettings.MasterEnabled) { Trace("guard: master off"); return; }
             var settings = BorderlessMod.Settings;
-            if (settings == null || !settings.seamGapWater) return;
-            if (Current.Game == null || Find.Maps == null || Find.TickManager == null) return;
+            // 设置对象缺失按默认值（开）处理，与 MasterEnabled 的口径一致。
+            if (settings != null && !settings.seamGapWater) { Trace("guard: seamGapWater off"); return; }
+            if (Current.Game == null || Find.Maps == null || Find.TickManager == null) { Trace("guard: no game"); return; }
 
             var now = Find.TickManager.TicksGame;
-            if (now < lastTicks) normalized.Clear();
+            if (now < lastTicks) { normalized.Clear(); logged.Clear(); }
             lastTicks = now;
             if (now < nextTick) return;
             nextTick = now + IntervalTicks;
@@ -349,19 +457,54 @@ namespace RimExodusBorderless
                 if (normalized.Contains(map.uniqueID)) continue;
                 try
                 {
-                    var written = SeamGapWater.Normalize(map);
-                    if (written < 0) continue;
-                    normalized.Add(map.uniqueID);
-                    // 每张图都留一行（含 0）：A/B 时能从日志确认"到底跑没跑、跑了几格"。
-                    Log.Message("[RimExodus.Borderless] seam-gap water: map " + map.uniqueID
-                                + " worldTile=" + map.Tile.tileId
-                                + " wrote " + written + " cell(s).");
+                    var written = SeamGapWater.Normalize(map, out var detail);
+                    Trace("map " + map.uniqueID + " " + detail + " wrote=" + written);
+                    if (logged.Add(map.uniqueID))
+                    {
+                        // 每张图都留一行（含失败原因与 0）：A/B 时能从日志确认"到底跑没跑、卡在哪"。
+                        Log.Message("[RimExodus.Borderless] seam-gap water: map " + map.uniqueID
+                                    + " tile=" + map.Tile.tileId + " " + detail
+                                    + " wrote=" + written);
+                    }
+                    if (written >= 0) normalized.Add(map.uniqueID);
+                    if (map.uniqueID == 0) DumpGrid(map, 5, 110);
                 }
                 catch (Exception ex)
                 {
                     normalized.Add(map.uniqueID);
                     Log.WarningOnce("[RimExodus.Borderless] seam-gap water failed: " + ex, 0x0B0D9B01);
                 }
+            }
+        }
+    }
+
+    /// <summary>启动标记：确认游戏加载的确实是这份构建（排查"本地副装没生效"用）。</summary>
+    [StaticConstructorOnStartup]
+    internal static class SeamGapWaterBoot
+    {
+        static SeamGapWaterBoot()
+        {
+            SeamWaterTrace.Write("boot: assembly loaded");
+            Log.Message("[RimExodus.Borderless] seam-gap water build loaded.");
+        }
+    }
+
+    /// <summary>文件探针：Log 不可靠时（加载期/被过滤）仍能确认代码是否执行。</summary>
+    internal static class SeamWaterTrace
+    {
+        private static readonly string Path =
+            System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rex-seamwater-trace.txt");
+
+        internal static void Write(string line)
+        {
+            try
+            {
+                System.IO.File.AppendAllText(Path,
+                    DateTime.Now.ToString("HH:mm:ss.fff") + " " + line + "\n");
+            }
+            catch
+            {
+                // 探针失败不影响功能
             }
         }
     }
