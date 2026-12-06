@@ -94,9 +94,20 @@ namespace RimExodusBorderless
             SeamlessTileGraph.PopulateNeighbors(host, neighbors);
 
             var sb = new StringBuilder();
+            var water = 0;
+            try
+            {
+                foreach (var cell in host.AllCells)
+                {
+                    var t = host.terrainGrid.TerrainAt(cell);
+                    if (t != null && t.IsWater) water++;
+                }
+            }
+            catch { }
             sb.Append("# seam snapshot dump t=").Append(UnityEngine.Time.realtimeSinceStartup.ToString("F1"))
               .Append(" host=").Append(host.uniqueID)
               .Append(" tile=").Append(hostTile.tileId)
+              .Append(" water=").Append(water)
               .Append(" neighbours=").Append(neighbors.Count).Append('\n');
 
             var hostTerrain = Snapshot(host, terrainSnapshotMethod);
@@ -131,6 +142,8 @@ namespace RimExodusBorderless
                     var bCompared = 0;
                     var bSame = 0;
                     var bDiff = 0;
+                    var waterComparison = 0;
+                    var waterCell = new IntVec3(-1, 0, -1);
                     var samples = new List<string>(4);
 
                     foreach (var cell in host.AllCells)
@@ -144,6 +157,12 @@ namespace RimExodusBorderless
                         var b = nbTerrain[ni];
                         if (a == null || b == null) continue;
                         tCompared++;
+                        var isWater = a.IsWater || b.IsWater;
+                        if (isWater)
+                        {
+                            waterComparison++;
+                            if (waterCell.x < 0) waterCell = cell;
+                        }
                         if (a == b) tSame++;
                         else
                         {
@@ -173,6 +192,8 @@ namespace RimExodusBorderless
                       .Append(" offset=").Append(nv.offset.x).Append(',').Append(nv.offset.z)
                       .Append(" terrain=").Append(tCompared).Append('/').Append(tSame).Append('/').Append(tDiff)
                       .Append(" tDiffPct=").Append(tp.ToString("F1"))
+                      .Append(" waterSeam=").Append(waterComparison)
+                      .Append(waterCell.x >= 0 ? " at=" + waterCell.x + "," + waterCell.z : "")
                       .Append(" rock=").Append(bCompared).Append('/').Append(bSame).Append('/').Append(bDiff)
                       .Append(" bDiffPct=").Append(bp.ToString("F1")).Append('\n');
                     for (var i = 0; i < samples.Count; i++) sb.Append(samples[i]).Append('\n');
