@@ -28,6 +28,10 @@
   <RimExodusBorderless_SettingsNormalizeOffsetsLabel>规范化邻居偏移（修正两侧差 1 格）</RimExodusBorderless_SettingsNormalizeOffsetsLabel>
   <RimExodusBorderless_SettingsNormalizeOffsetsTip>主 mod 计算"邻居地图相对本图的位置"时按方向各自取整，同一张图从两侧看会差 1 格（A→B 与 B→A 不是严格相反）。开启后本包会记住每一对地图第一次观察到的平移量，反方向一律取相反数，保证从哪边看都一致。\n\n这是接管主 mod 行为，所以默认关闭；开启后已画出来的接缝对齐可能有 1 格的可见变化，建议新档开启。默认：关。</RimExodusBorderless_SettingsNormalizeOffsetsTip>
 
+  <RimExodusBorderless_SettingsSectionBudgetLabel>邻图网格分帧重建（消除首次移动的卡顿）</RimExodusBorderless_SettingsSectionBudgetLabel>
+  <RimExodusBorderless_SettingsSectionBudgetTip>镜头第一次进入新区域时，RimExodus 会在一两秒里集中重建几十个邻图的网格段（地形/物品/光照），实测帧率掉到 ~40。开启后每帧最多重建固定数量的邻图网格段，其余留到下一帧（新区域最边缘的几格会晚 0.1–0.3 秒出现）。当前地图完全不受影响。默认：开。</RimExodusBorderless_SettingsSectionBudgetTip>
+  <RimExodusBorderless_SettingsSectionBudgetPerFrame>每帧重建网格段数：{0}</RimExodusBorderless_SettingsSectionBudgetPerFrame>
+
   <RimExodusBorderless_SettingsSeamBakeLabel>接缝一圈的虚空垫底（修地图边界黑带）</RimExodusBorderless_SettingsSeamBakeLabel>
   <RimExodusBorderless_SettingsSeamBakeTip>每张无缝图的多边形外都铺着透明的"虚空"地形，什么都不画。当对岸是水面时（水面边缘渐隐、本身透明），镜头清色就会从缝里透出来，成为沿接缝的一条深色带。开启后（默认），本包在地形层烘焙前把"被邻图覆盖到的虚空格"临时写成要垫的地形，让原版按那块材质烘焙，随后立即还原——地形数据、寻路、存档都不受影响。只处理有无缝邻居的地图。\n\n性能 A/B：它在这些图每次重建地形层时都会跑，曾在超远视野下被怀疑拖帧；可关掉对比。默认：开。</RimExodusBorderless_SettingsSeamBakeTip>
   <RimExodusBorderless_SettingsViewBackdropLabel>补画视野里没人画的格子</RimExodusBorderless_SettingsViewBackdropLabel>

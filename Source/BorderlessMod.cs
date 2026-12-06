@@ -245,6 +245,23 @@ namespace RimExodusBorderless
                 "RimExodusBorderless_SettingsNormalizeOffsetsTip",
                 v => Settings.normalizeNeighborOffsets = v, Settings.normalizeNeighborOffsets);
 
+            CheckRow(listing, "RimExodusBorderless_SettingsSectionBudgetLabel",
+                "RimExodusBorderless_SettingsSectionBudgetTip",
+                v => Settings.neighborSectionBudget = v, Settings.neighborSectionBudget);
+
+            listing.Label("RimExodusBorderless_SettingsSectionBudgetPerFrame".Translate(
+                Settings.neighborSectionBudgetPerFrame));
+            var budgetRow = listing.GetRect(30f);
+            var budgetValues = new[] { 2, 4, 6, 8, 12 };
+            for (var i = 0; i < budgetValues.Length; i++)
+            {
+                var cell = new Rect(budgetRow.x + i * 52f, budgetRow.y, 48f, 30f);
+                var selected = Settings.neighborSectionBudgetPerFrame == budgetValues[i];
+                if (Widgets.ButtonText(cell, selected ? "[" + budgetValues[i] + "]" : budgetValues[i].ToString()))
+                    Settings.neighborSectionBudgetPerFrame = budgetValues[i];
+            }
+            listing.Gap(6f);
+
             GUI.color = previousColor;
             GUI.enabled = previousEnabled;
 

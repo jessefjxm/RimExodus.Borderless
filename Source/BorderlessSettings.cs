@@ -96,6 +96,17 @@ namespace RimExodusBorderless
         public bool normalizeNeighborOffsets = false;
 
         /// <summary>
+        /// 邻图 section 重建分帧预算（2026-12-06 用户要求）：首次把镜头移到新区域时，RimExodus 会在
+        /// 一两秒里重建几十个邻图 section（terrain/things/lighting/fog 网格），实测 draw 从 1.8ms/帧
+        /// 涨到 ~11ms/帧。开启后每帧最多重建 <see cref="neighborSectionBudgetPerFrame"/> 个邻图 section，
+        /// 其余保持 dirty 下一帧继续；当前图不受影响。默认开。
+        /// </summary>
+        public bool neighborSectionBudget = true;
+
+        /// <summary>每帧最多重建多少个邻图 section（默认 6）。越小越平滑、新区域边缘出现得越晚。</summary>
+        public int neighborSectionBudgetPerFrame = 6;
+
+        /// <summary>
         /// 自动加载环数（2026-11-30，默认 1，范围 0–5）。0 = 不预生成（纯主 mod 行为）；
         /// 1 = 只补当前有效地图的一圈直接邻图；2–5 = 向外的第 2..5 圈也预先排队生成空白地块。
         ///
@@ -184,6 +195,8 @@ namespace RimExodusBorderless
             Scribe_Values.Look(ref blockCrossMapMeleeFallback, "blockCrossMapMeleeFallback", true);
             Scribe_Values.Look(ref skipSpecialTreesOnSeamlessMaps, "skipSpecialTreesOnSeamlessMaps", true);
             Scribe_Values.Look(ref seamGapWater, "seamGapWater", true);
+            Scribe_Values.Look(ref neighborSectionBudget, "neighborSectionBudget", true);
+            Scribe_Values.Look(ref neighborSectionBudgetPerFrame, "neighborSectionBudgetPerFrame", 6);
             autoLoadRing = autoLoadRing < 0 ? 0 : (autoLoadRing > 5 ? 5 : autoLoadRing);
             base.ExposeData();
         }
