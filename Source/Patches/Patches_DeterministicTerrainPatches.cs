@@ -105,13 +105,41 @@ namespace RimExodusBorderless
                     ? tileParent.tileOrigin
                     : Vector2.zero;
                 var seed = DeterministicWorldGen.WorldSeed();
-                for (var i = 0; i < list.Count; i++)
+
+                // 候选岩石集合统一成**生成源地图**（当前图）的天然岩石：相邻 tile 的
+                // `NaturalRockTypesIn` 常常不同，集合不同时同一世界位置必然选出不同种类
+                // （用户 2026-12-06「岩石一致性」的残留）。11 月旧实验的
+                // `Patches_NeighborRockMatch` 就是这个思路。
+                var candidates = new System.Collections.Generic.List<ThingDef>();
+                var mapRocks = Find.World?.NaturalRockTypesIn(map.Tile);
+                if (mapRocks != null) candidates.AddRange(mapRocks);
+                var source = Find.CurrentMap;
+                if (source != null && !source.Disposed && source != map && source.Tile.Valid && map.Tile.Valid)
                 {
-                    var entry = list[i];
-                    if (entry?.rockDef == null) continue;
-                    ModuleBase perlin = new Perlin(0.005, 2.0, 0.5, 6, seed ^ (entry.rockDef.shortHash * 31), QualityMode.Medium);
-                    entry.noise = new WorldOffsetModule(perlin, origin.x, origin.y);
+                    var sourceRocks = Find.World?.NaturalRockTypesIn(source.Tile);
+                    if (sourceRocks != null)
+                    {
+                        var sourceList = new System.Collections.Generic.List<ThingDef>(sourceRocks);
+                        if (sourceList.Count > 0) candidates = sourceList;
+                    }
                 }
+                if (candidates.Count == 0) return;
+
+                var rebuilt = new System.Collections.Generic.List<RockNoises.RockNoise>(candidates.Count);
+                for (var i = 0; i < candidates.Count; i++)
+                {
+                    var rockDef = candidates[i];
+                    if (rockDef == null) continue;
+                    var entry = new RockNoises.RockNoise
+                    {
+                        rockDef = rockDef,
+                        noise = new WorldOffsetModule(
+                            new Perlin(0.005, 2.0, 0.5, 6, seed ^ (rockDef.shortHash * 31), QualityMode.Medium),
+                            origin.x, origin.y)
+                    };
+                    rebuilt.Add(entry);
+                }
+                if (rebuilt.Count > 0) RockNoises.rockNoises = rebuilt;
             }
             catch (System.Exception error)
             {
