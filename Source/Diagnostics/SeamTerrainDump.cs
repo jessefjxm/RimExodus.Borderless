@@ -76,6 +76,14 @@ namespace RimExodusBorderless
             catch { return null; }
         }
 
+        /// <summary>Waves 的岸线只看 ocean 类地形（深/浅海），湖/河不画海沫；这里用同一口径。</summary>
+        private static bool IsOcean(TerrainDef terrain)
+        {
+            if (terrain == null) return false;
+            var name = terrain.defName;
+            return name != null && name.IndexOf("Ocean", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         private static ThingDef[] BuildingSnapshot(Map map)
         {
             if (map == null || buildingSnapshotMethod == null) return null;
@@ -144,6 +152,8 @@ namespace RimExodusBorderless
                     var bDiff = 0;
                     var waterComparison = 0;
                     var waterCell = new IntVec3(-1, 0, -1);
+                    var oceanBoth = 0;
+                    var oceanCell = new IntVec3(-1, 0, -1);
                     var samples = new List<string>(4);
 
                     foreach (var cell in host.AllCells)
@@ -162,6 +172,11 @@ namespace RimExodusBorderless
                         {
                             waterComparison++;
                             if (waterCell.x < 0) waterCell = cell;
+                        }
+                        if (IsOcean(a) && IsOcean(b))
+                        {
+                            oceanBoth++;
+                            if (oceanCell.x < 0) oceanCell = cell;
                         }
                         if (a == b) tSame++;
                         else
@@ -194,6 +209,8 @@ namespace RimExodusBorderless
                       .Append(" tDiffPct=").Append(tp.ToString("F1"))
                       .Append(" waterSeam=").Append(waterComparison)
                       .Append(waterCell.x >= 0 ? " at=" + waterCell.x + "," + waterCell.z : "")
+                      .Append(" oceanSeam=").Append(oceanBoth)
+                      .Append(oceanCell.x >= 0 ? " oceanAt=" + oceanCell.x + "," + oceanCell.z : "")
                       .Append(" rock=").Append(bCompared).Append('/').Append(bSame).Append('/').Append(bDiff)
                       .Append(" bDiffPct=").Append(bp.ToString("F1")).Append('\n');
                     for (var i = 0; i < samples.Count; i++) sb.Append(samples[i]).Append('\n');
