@@ -149,6 +149,17 @@ namespace RimExodusBorderless
         /// </summary>
         public bool skipSpecialTreesOnSeamlessMaps = true;
 
+        /// <summary>
+        /// 接缝夹缝格「实体化」（2026-12-06，默认开）：把两张/三张六边形之间、谁的多边形都不含、
+        /// 且确认是海的 1–2 格 void 写成**真实海水地形**（Impassable / changeable=false，不改通行与建造）。
+        ///
+        /// 目的不是画一条水，而是让 `terrainGrid` 的消费者（Waves 的岸线场/浪层、小地图、雪、其它 mod）
+        /// 把它当正常地图格；纯渲染补丁永远进不了这些系统。
+        /// 只处理距本图多边形 ≤3 格、且 5×5 采样里水占多数的格；更外围的 void 保持原样。
+        /// 与 `seamBakeEnabled` 不冲突：写过的格不再是 void，烘焙会自然跳过。
+        /// </summary>
+        public bool seamGapWater = true;
+
         /// <summary>总开关（设置对象缺失的极早期调用按"开"处理，与默认值一致）。</summary>
         internal static bool MasterEnabled => BorderlessMod.Settings == null || BorderlessMod.Settings.endlessWorldEnabled;
 
@@ -172,6 +183,7 @@ namespace RimExodusBorderless
             Scribe_Values.Look(ref hideCurrentEmptyMapGroup, "hideCurrentEmptyMapGroup", true);
             Scribe_Values.Look(ref blockCrossMapMeleeFallback, "blockCrossMapMeleeFallback", true);
             Scribe_Values.Look(ref skipSpecialTreesOnSeamlessMaps, "skipSpecialTreesOnSeamlessMaps", true);
+            Scribe_Values.Look(ref seamGapWater, "seamGapWater", true);
             autoLoadRing = autoLoadRing < 0 ? 0 : (autoLoadRing > 5 ? 5 : autoLoadRing);
             base.ExposeData();
         }
