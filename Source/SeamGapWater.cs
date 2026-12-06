@@ -101,11 +101,55 @@ namespace RimExodusBorderless
                 if (!TryPickWater(map, cell, dSelf, out var water)) continue;
                 if (water == null) continue;
 
+                var index = map.cellIndices.CellToIndex(cell);
+                if (index < 0 || index >= grid.topGrid.Length) continue;
                 Write(map, cell, water);
+                CopyLook(map, cell, index);
                 written++;
             }
 
             return written;
+        }
+
+        /// <summary>
+        /// 抄周围格的外观状态：`colorGrid`（地形染色）与污染标记。
+        /// 不抄的话，污染海里会出现一条"干净水"带——这正是"填出来的 tile 和附近不一样"的常见来源。
+        /// </summary>
+        private static void CopyLook(Map map, IntVec3 cell, int index)
+        {
+            var grid = map.terrainGrid;
+            ColorDef color = null;
+            var water = 0;
+            var pollutedWater = 0;
+            for (var dz = -2; dz <= 2; dz++)
+            for (var dx = -2; dx <= 2; dx++)
+            {
+                var c = new IntVec3(cell.x + dx, 0, cell.z + dz);
+                if (!c.InBounds(map)) continue;
+                var ci = map.cellIndices.CellToIndex(c);
+                TerrainDef def;
+                try { def = grid.TerrainAt(c); }
+                catch { continue; }
+                if (def == null || def.dontRender) continue;
+
+                if (color == null && grid.colorGrid != null && ci >= 0 && ci < grid.colorGrid.Length)
+                    color = grid.colorGrid[ci];
+                if (def.IsWater)
+                {
+                    water++;
+                    if (map.pollutionGrid != null && map.pollutionGrid.IsPolluted(c)) pollutedWater++;
+                }
+            }
+
+            if (color != null && grid.colorGrid != null && index < grid.colorGrid.Length)
+                grid.colorGrid[index] = color;
+
+            if (map.pollutionGrid != null && water > 0)
+            {
+                var polluted = pollutedWater * 2 >= water;
+                if (map.pollutionGrid.IsPolluted(cell) != polluted)
+                    map.pollutionGrid.SetPolluted(cell, polluted, true);
+            }
         }
 
         /// <summary>按"到各自多边形的距离"判归属：邻图更近（或在邻图多边形内）就不写，交给邻图画。</summary>
@@ -274,7 +318,6 @@ namespace RimExodusBorderless
         private readonly HashSet<int> normalized = new HashSet<int>();
         private int nextTick;
         private int lastTicks = -1;
-        private static bool announced;
 
         public BorderlessSeamGapWater(Game game) { }
 
@@ -309,20 +352,10 @@ namespace RimExodusBorderless
                     var written = SeamGapWater.Normalize(map);
                     if (written < 0) continue;
                     normalized.Add(map.uniqueID);
-                    if (written > 0)
-                    {
-                        if (!announced)
-                        {
-                            announced = true;
-                            Log.Message("[RimExodus.Borderless] seam-gap water normalized "
-                                        + "(接缝夹缝格已写成真实海水，供地形类 mod 识别).");
-                        }
-                        else
-                        {
-                            Log.Message("[RimExodus.Borderless] seam-gap water: map " + map.uniqueID
-                                        + " wrote " + written + " cell(s).");
-                        }
-                    }
+                    // 每张图都留一行（含 0）：A/B 时能从日志确认"到底跑没跑、跑了几格"。
+                    Log.Message("[RimExodus.Borderless] seam-gap water: map " + map.uniqueID
+                                + " worldTile=" + map.Tile.tileId
+                                + " wrote " + written + " cell(s).");
                 }
                 catch (Exception ex)
                 {
