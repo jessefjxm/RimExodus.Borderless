@@ -262,6 +262,10 @@ namespace RimExodusBorderless
             }
             listing.Gap(6f);
 
+            CheckRow(listing, "RimExodusBorderless_SettingsDetWorldGenLabel",
+                "RimExodusBorderless_SettingsDetWorldGenTip",
+                v => Settings.deterministicWorldGen = v, Settings.deterministicWorldGen);
+
             GUI.color = previousColor;
             GUI.enabled = previousEnabled;
 

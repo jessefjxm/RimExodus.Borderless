@@ -107,6 +107,14 @@ namespace RimExodusBorderless
         public int neighborSectionBudgetPerFrame = 6;
 
         /// <summary>
+        /// **实验（默认关）**：世界坐标确定性的高度/肥力生成（2026-12-06）。
+        /// 原版每张图用随机 Perlin 参数、按本地坐标采样；开启后所有无缝图共用一套固定参数、
+        /// 按 `本地格 + tileOrigin` 的世界坐标采样，重叠区的地形/岩体形状天然对齐。
+        /// 只影响开启后**新生成**的地块图；岩石类型、玩家修改仍按各自地图独立。
+        /// </summary>
+        public bool deterministicWorldGen = false;
+
+        /// <summary>
         /// 自动加载环数（2026-11-30，默认 1，范围 0–5）。0 = 不预生成（纯主 mod 行为）；
         /// 1 = 只补当前有效地图的一圈直接邻图；2–5 = 向外的第 2..5 圈也预先排队生成空白地块。
         ///
@@ -197,6 +205,7 @@ namespace RimExodusBorderless
             Scribe_Values.Look(ref seamGapWater, "seamGapWater", true);
             Scribe_Values.Look(ref neighborSectionBudget, "neighborSectionBudget", true);
             Scribe_Values.Look(ref neighborSectionBudgetPerFrame, "neighborSectionBudgetPerFrame", 6);
+            Scribe_Values.Look(ref deterministicWorldGen, "deterministicWorldGen", false);
             autoLoadRing = autoLoadRing < 0 ? 0 : (autoLoadRing > 5 ? 5 : autoLoadRing);
             base.ExposeData();
         }
