@@ -136,6 +136,7 @@ namespace RimExodusBorderless
         /// 变黑。开启后，与家园 / 当前地图世界相邻的地块图不参与滚动删除（仍可休眠）。
         /// </summary>
         public bool keepHomeRingAlive = true;
+        public bool repairMidFrameSwitch = true;
 
         /// <summary>
         /// 隐藏无人的地图分组（2026-11-29，默认开）：顶部殖民者栏不再为"没有玩家 pawn、不是家园"的
@@ -198,6 +199,7 @@ namespace RimExodusBorderless
             // 旧档兼容：字段已退役，只读回不写行为（避免 Scribe 报「未知节点」以外的问题）。
             Scribe_Values.Look(ref clampCameraToCoverage, "clampCameraToCoverage", true);
             Scribe_Values.Look(ref keepHomeRingAlive, "keepHomeRingAlive", true);
+            Scribe_Values.Look(ref repairMidFrameSwitch, "repairMidFrameSwitch", true);
             Scribe_Values.Look(ref hideEmptyMapGroups, "hideEmptyMapGroups", true);
             Scribe_Values.Look(ref hideCurrentEmptyMapGroup, "hideCurrentEmptyMapGroup", true);
             Scribe_Values.Look(ref blockCrossMapMeleeFallback, "blockCrossMapMeleeFallback", true);

@@ -40,6 +40,18 @@ namespace RimExodusBorderless
         /// <summary>验收开关：`-borderlesslog` 时打诊断日志（正常游玩零日志）。</summary>
         internal static readonly bool ProbeEnabled = GenCommandLine.CommandLineArgPassed("-borderlesslog");
 
+        internal static float CurrentViewHalfW()
+        {
+            var d = Find.CameraDriver;
+            return d != null ? d.CurrentViewRect.Width * 0.5f : 0f;
+        }
+
+        internal static float CurrentViewHalfH()
+        {
+            var d = Find.CameraDriver;
+            return d != null ? d.CurrentViewRect.Height * 0.5f : 0f;
+        }
+
         internal static bool RangeValid => valid;
 
         internal static int RectCount => rects.Count;
