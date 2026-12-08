@@ -112,7 +112,8 @@ namespace RimExodusBorderless
               .Append(" coastOn=").Append(GlobalCoast.Active ? 1 : 0)
               .Append(" maps=").Append(Find.Maps.Count)
               .Append(" shadowItems=").Append(SeamShadowReadOnly.CountShadowItems(host))
-              .Append(" shadowHaul=").Append(SeamShadowReadOnly.VerifyWithPawn(host));
+              .Append(" shadowHaul=").Append(SeamShadowReadOnly.VerifyWithPawn(host))
+              .Append(" clickRoute=").Append(ProbeClickRoute(host));
             // 相机世界位置（bug30 用）：切图前后比这个数就能判断镜头有没有被夹走。
             if (CameraPan.Ready)
             {
@@ -266,6 +267,30 @@ namespace RimExodusBorderless
         /// 每对相邻图，统计重叠区内 def 同时出现在两侧同类格上的次数 —— 这是"刷资源"副作用的分母。
         /// 输出：`dupItems a=.. b=.. both=.. onlyA=.. onlyB=..`，并带 3 个样例格。
         /// </summary>
+        /// <summary>
+        /// dev：把镜头中心当作一次鼠标位置，问一次 `SeamlessMapUtility.TryResolveMapPosition` 的归属，
+        /// 用来验证点击路由（当前图这一格没实体、邻图有 ⇒ 应返回邻图）。
+        /// </summary>
+        private static string ProbeClickRoute(Map host)
+        {
+            try
+            {
+                if (!CameraPan.Ready) return "noCam";
+                var c = CameraPan.RootPosition(Find.CameraDriver);
+                var probe = new IntVec3(Mathf.RoundToInt(c.x), 0, Mathf.RoundToInt(c.z));
+                if (!probe.InBounds(host)) return "oob";
+                var world = probe.ToVector3Shifted();
+                // 直接验"点击路由决策"（与 Prefix 共用 TryRoute），而不是未打补丁的原方法。
+                if (Patch_ClickOwnerTopmost.TryRoute(world, host, out var map, out var cell))
+                    return (map == host ? "self" : "m" + map.uniqueID) + "@" + cell.x + "," + cell.z;
+                return "vanilla";
+            }
+            catch (Exception ex)
+            {
+                return "failed:" + ex.GetType().Name;
+            }
+        }
+
         private static void ScanDuplicateItems(System.Text.StringBuilder sb)
         {
             try

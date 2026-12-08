@@ -146,8 +146,9 @@ namespace RimExodusBorderless
                 // 污物 + 物品（2026-12-08 阶段 C）：实测 `dupItems both=0` —— 存档里物品不是双份，
                 // 而是"只在其中一侧"，从另一侧看就被上层地形盖住。这里在读档时把它们补到对侧，
                 // 让两侧看到同一批东西。
-                var filth = all[i];
-                if (!(filth is Filth) && (filth?.def == null || filth.def.category != ThingCategory.Item)) continue;
+                // 只镜像污物（不可搬运、不会刷资源）。**可搬运物品不镜像**（2026-12-08 方案 §4.1）：
+                // 物品只留一份，另一侧靠邻图渲染 + 点击路由看到/交互。
+                if (!(all[i] is Filth filth)) continue;
                 if (filth.Destroyed || !filth.Spawned) continue;
                 var srcCell = filth.PositionHeld;
                 if (!srcCell.InBounds(src)) continue;

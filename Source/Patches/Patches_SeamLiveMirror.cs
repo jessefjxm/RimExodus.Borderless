@@ -325,8 +325,11 @@ namespace RimExodusBorderless
             if (t is Pawn) return false;
             var def = t.def;
             if (def == null) return false;
+            // 2026-12-08「一个数据副本 + 两份视角」：**可搬运物品不再镜像**。
+            // 物品不阻挡移动、不参与寻路，只需要"被看见"和"被交互"：
+            // 被看见靠邻图渲染（SeamlessTileRenderer 会把邻居 things 层按 offset 画出来），
+            // 被交互靠点击路由（Patches_ClickOwner）。复制会刷资源，所以只留一份。
             if (t is Filth) return true;
-            if (def.category == ThingCategory.Item) return true;
             if (def.building != null && !def.building.isNaturalRock && !def.mineable) return true;
             return false;
         }
