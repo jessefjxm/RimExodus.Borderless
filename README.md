@@ -132,26 +132,19 @@ RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExod
 - 只处理 `SeamlessTileGraph.PopulateNeighbors(map)` 非空的地图（= 参与无缝层）。
 - `seamBakeEnabled` 可关：它在这些图每次重建地形层时都会跑，曾在超远视野下被怀疑拖帧（见"已知限制"）。
 
-### 7. 视野空洞补画（`Source/Patches/Patches_ViewBackdrop.cs`，默认开）
+### 7. 视野空洞补画（**已退役**，2026-12-08）
 
-六边形拼接的顶点处会有一两格既不在本图多边形内、也不在任何邻图多边形内（投影残差），谁都不画，
-露出的就是相机清色 = 接缝黑缝。
+历史上本包自己算「六边形顶点处 1–2 格谁都不画」的空洞、把补画命令追加进 RE 的 `drawCommands`。
+**现在这一步由 RimExodus 自带的 `SeamlessTileRenderer.CollectViewBackdrop` 承担**，加上本包
+`Patches_VertexPatch` 已经给这些顶点格指定了 owner（`voidNow=0 ownerless=0`），所以本包那份长期空转：
 
-本包在 RE 每帧收集 drawCommands 的最后一步（`SeamlessTileRenderer.CollectSkyTintRects`）之后，
-把这类格子的补画命令**追加进 RE 自己的 `drawCommands`**，由 RE 原有的框架/即时提交路径原样处理
-（矩阵就是宿主格坐标，与邻图收集口径一致）。
+- 自 2026-12-05 起，检测到 RE 有 `CollectViewBackdrop` 就整体让位、一格不产；
+- 2026-12-08 按用户确认退役，代码在 `_attic/retired-20261208-viewbackdrop-seamgap/`（不随包发布）；
+- `viewBackdropEnabled` 设置项一并删除；
+- **API 出口保留**：`SeamlessViewBackdrop` / `ViewBackdrop` 两个类型还在（`Cells` 恒为空集合），
+  因为 Waves 兼容包用反射按名查找它们，类型缺失会让补画浪层停用。
 
-- 只补「没有任何**正在被画**的地图覆盖、且距已画地形 ≤2 格」的格；休眠/生成中的邻图不算已画。
-  世界之外的大片虚空不铺假地表（用户 2026-12-04 明示不处理）。
-- **水缝不补**：最近一圈只有水面时不画（水面材质依赖 WaterDepth RT，单独画 quad 是纯黑——
-  2026-12-05 实机日志 `baseMat=TerrainWater*` 就是这个回归）。补画只负责陆地边的空洞。
-- 材质取本图 terrain 层里「带主贴图、非 ShadowMask」的真实子网格材质并缓存——
-  RE 分支实测过，void 占位材质 / 现造材质 / 水面材质单独画 quad 都会渲染成纯黑。
-- 格子集合与 boxed 命令只在视区/邻图/休眠状态变化时重算，每帧只做 `Add`。
-  （RE 分支那次 1fps 就是"每帧每格找最近材质"造成的，这里刻意避开。）
-- 内部结构解析失败 → 一条 Warning + 补画降级，其余功能不受影响。
-- **限制**：RE 的「高兼容性原版邻图渲染」（`nativeNeighborRendering`，默认关）打开时不生效——
-  那条路径会早退、不经过本包挂钩的邻图收集器。
+若将来换回**没有** `CollectViewBackdrop` 的旧 RE，从 `_attic` 把 `Patches_ViewBackdrop.cs` 搬回来即可恢复。
 
 ### 8. 过缝不闪（`Source/Patches/Patches_DormancyVisibleRing.cs`）
 
@@ -186,7 +179,6 @@ DefInjected 改不到，所以另有 `Patches_LabelOverride.cs`（getter Postfix
 | `SectionLayer_Terrain.Regenerate` | Prefix + Postfix（手动绑定） | 接缝 void 垫底（成对绑定，Prefix 写 / Postfix 还原） | `seamBakeEnabled` |
 | `SectionLayer_Terrain.Regenerate` | Postfix（手动绑定） | 实验：禁掉 void 格的 `MatBases.ShadowMask` 子网格 | `hideHoleShadow`（默认关） |
 | `SectionLayer_LightingOverlay.Regenerate` | Postfix（手动绑定） | 实验：丢掉重心落在 void 格的三角形 | `hideVoidLighting`（默认关） |
-| `SeamlessTileRenderer.CollectSkyTintRects` | Postfix | 在 RE 收集末尾追加"没人画到"的格子的补画命令 | `viewBackdropEnabled` |
 | `SeamlessDormancyManager.Sleep` | Prefix | 可见邻图拒绝休眠（改降频冻结） | `keepVisibleRingAwake` |
 | `SeamlessTileManager.RemoveRollingMap` | Prefix | 家园一圈禁止滚动删除 | `keepHomeRingAlive` |
 | `SeamlessCameraFocus.TryAutoFocusOnArrival` | Prefix/Postfix | 到图自动聚焦的镜头漂移修正 | 总开关 |
@@ -194,7 +186,6 @@ DefInjected 改不到，所以另有 `Patches_LabelOverride.cs`（getter Postfix
 | `JobGiver_AIFightEnemy.TryGiveJob` | Postfix (Priority.Last) | 只丢弃非玩家单位的跨图 AttackMelee 兜底；修 `10 jobs in one tick` | `blockCrossMapMeleeFallback` |
 | `GenStep_SpecialTrees.Generate` | Prefix | 无缝图且起始点未设置时跳过特殊树；修 1210 条 `Accessing player start spot` | `skipSpecialTreesOnSeamlessMaps` |
 | `ColonistBar.CheckRecacheEntries` | Prefix/Postfix | 隐藏无人图分组（可含当前空图） | `hideEmptyMapGroups` / `hideCurrentEmptyMapGroup` |
-| `SeamlessViewProjection.TryProject(Vector3)` | Prefix/Postfix（手动绑定） | 规范化邻居偏移 | `normalizeNeighborOffsets` |
 | `MapParent_SeamlessTile.get_Label` | Postfix | 硬编码 Label 的汉化 | — |
 
 > 全部补丁都是"拿不到目标就安全降级"：找不到方法/字段只记 Warning，不改变原版行为。
@@ -218,9 +209,7 @@ DefInjected 改不到，所以另有 `Patches_LabelOverride.cs`（getter Postfix
 | 隐藏无人的地图分组 | 开 | 殖民者栏不再为无人图留空框 |
 | 正在看的空图也一起隐藏 | 开 | 只在上一项生效时追加；关掉后当前图始终保留（v1.0.0 口径） |
 | 接缝 void 垫底 | 开 | 修接缝黑带/亮线；可关掉做性能 A/B |
-| 视野空洞补画 | 开 | 顶点处 1–2 格谁都不画的空洞补一块地形 quad；RE 原生邻图渲染下不生效 |
 | 自动加载环数 | 1（0–5） | 围绕有效地图预生成几圈空白图；逐圈推进 |
-| 规范化邻居偏移 | 关 | 接管本体邻居偏移取整，保证双向一致（属于接管本体行为，故默认关） |
 | 实验：虚空暗影 quad | 关 | 实测有时让整片视野变黑，原因未定 |
 | 实验：虚空光照 quad | 关 | 开/关对比结果有反复，原因未定 |
 
@@ -263,9 +252,8 @@ dotnet build Source/RimExodusBorderless.csproj -c Release -t:Rebuild \
   没有"总地图数"硬上限。
 - 接缝垫底的**性能未复测**：RE 分支 WIP 的 perf 探针显示 `MapComponentDraw` 单帧 1840ms，并把该补丁列为
   头号嫌疑（因此保留 `seamBakeEnabled` 开关）。大视野 + 多邻图时若卡顿，先关它对比。
-- 由于"任何情况下都不强制缩放"，极端缩放/超宽屏 + 接缝顶点处仍可能看到 1–2 格黑缝
-  （RE 分支用"视野空洞补画"兜住，但那段在 RE 渲染器内部，本包无法安全移植；见
-  lab 仓库 `docs/design/borderless-backport-and-mr-analysis.md` §3.2）。
+- 接缝顶点那 1–2 格现在由 **RE 自带的 `CollectViewBackdrop`** 与本包的 `Patches_VertexPatch`（顶点归属）
+  共同兜住，本包自己那份补画已于 2026-12-08 退役（见 §7）。如果换回不带该方法的老 RE，从 `_attic` 恢复即可。
 - `keepHomeRingAlive` / `CameraFocusFallback` 依赖"当前图没人且不是家园"这一状态，座位里只验证过
   家园图（仍有效、不触发），"野外图最后一人死亡"这条组合没有实机触发证据。
 - 帧级修复（帧中切图/整屏黑一帧）已由 RimExodus Framework 1.0.8 接管；本包 v1.1.0 移除了自己那份
@@ -314,8 +302,9 @@ dotnet build Source/RimExodusBorderless.csproj -c Release -t:Rebuild \
 | `int Version` | 补画格集合每次重建后自增；消费方按它判断缓存是否失效 |
 | `IReadOnlyList<IntVec3> Cells` | 当前补画格（世界格坐标） |
 
-只有在 `viewBackdropEnabled` 打开且本包实际产出补画格时才有内容；主 mod 自带补画时本包会跳过，`Cells` 为空。
-Waves 的 `WaveBackdropOverlay` 用它生成缝里的浪层几何；兼容旧分支 RE 时回退读 `RimExodus.SeamlessViewBackdrop`。
+**2026-12-08 起 `Cells` 恒为空集合**：补画由 RE 自带实现负责，本包不再产格（退役细节见 §7）。
+类型本身必须保留——Waves 的 `WaveBackdropOverlay` 用反射按名查找本类型并读 `Cells`，
+缺了会打 `SeamlessViewBackdrop not found` 并停用补画浪层；兼容旧分支 RE 时回退读 `RimExodus.SeamlessViewBackdrop`。
 
 ### 8.2 运行时前提：本地 RimExodus = 上游 + 只含 MR
 
