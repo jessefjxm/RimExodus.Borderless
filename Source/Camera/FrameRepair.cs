@@ -83,6 +83,14 @@ namespace RimExodusBorderless
         private static Vector3 postSwitchCameraPos;
         private static float postSwitchCameraSize;
         private static bool camAligned;
+        private static int alignSuppressedUntilFrame = -1;
+
+        // 焦点切图的目标镜头（小数、新图坐标）。不能只靠 Align 时读 driver：切图 setter
+        // 的延迟 ApplyPositionToGameObject / CameraRange 可能已经把它覆盖成旧图坐标。
+        private static Vector3 focusTargetCameraPos;
+        private static float focusTargetCameraSize;
+        private static Map focusTargetCameraMap;
+        private static bool focusTargetCameraSet;
 
         /// <summary>
         /// 下一次切图是 CameraFocusFollow 自己做的“保持世界位置”切图：不要再做视野覆盖兜底。
@@ -90,6 +98,14 @@ namespace RimExodusBorderless
         /// （2026-12-08 bug41）。
         /// </summary>
         internal static void MarkPreservedCameraSwitch() => nextSwitchPreservesCamera = true;
+
+        internal static void SetFocusTargetCamera(Map map, Vector3 pos, float size)
+        {
+            focusTargetCameraMap = map;
+            focusTargetCameraPos = pos;
+            focusTargetCameraSize = size;
+            focusTargetCameraSet = true;
+        }
 
         /// <summary>
         /// 焦点在帧起点切图后，强制按新 host/新镜头重收集一次渲染计划。
@@ -467,6 +483,7 @@ namespace RimExodusBorderless
         internal static void AlignCameraWithComposite()
         {
             if (Settings != null && !Settings.repairMidFrameSwitch) return;
+            if (Time.frameCount <= alignSuppressedUntilFrame) return;
             if (camAligned) return;
             if (!CameraPan.Ready) return;
             var current = Find.CurrentMap;
@@ -478,8 +495,16 @@ namespace RimExodusBorderless
             if (driver == null) return;
             try
             {
-                postSwitchCameraPos = CameraPan.RootPosition(driver);
-                postSwitchCameraSize = driver.RootSize;
+                if (focusTargetCameraSet && focusTargetCameraMap == current)
+                {
+                    postSwitchCameraPos = focusTargetCameraPos;
+                    postSwitchCameraSize = focusTargetCameraSize;
+                }
+                else
+                {
+                    postSwitchCameraPos = CameraPan.RootPosition(driver);
+                    postSwitchCameraSize = driver.RootSize;
+                }
                 driver.SetRootPosAndSize(new Vector3(preSwitchCameraPos.x, 0f, preSwitchCameraPos.z), preSwitchCameraSize);
                 CameraPan.ApplyToTransform(driver);
                 CameraPan.InvalidateViewRect();
@@ -501,8 +526,17 @@ namespace RimExodusBorderless
         /// </summary>
         internal static void RestoreAlignedCameraIfPending()
         {
-            if (!camAligned) return;
+            if (!camAligned && !focusTargetCameraSet) return;
             camAligned = false;
+            // 恢复新图镜头后，旧 compositeHost 可能还会让 AlignCameraWithComposite 在后续帧
+            // 再锁一次旧图；这会把镜头永久留在旧图坐标（目标图尽头）。压制几帧。
+            alignSuppressedUntilFrame = Time.frameCount + 5;
+            if (focusTargetCameraSet && focusTargetCameraMap == Find.CurrentMap)
+            {
+                postSwitchCameraPos = focusTargetCameraPos;
+                postSwitchCameraSize = focusTargetCameraSize;
+            }
+            focusTargetCameraSet = false;
             var driver = Find.CameraDriver;
             if (driver == null || !CameraPan.Ready) return;
             try

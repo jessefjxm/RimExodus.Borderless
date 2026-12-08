@@ -77,6 +77,8 @@ namespace RimExodusBorderless
         private static bool panSwitched;
         private static int panSwitchIndex = -1;
         private static Vector3 panSwitchPoint;
+        private static Vector3 panLastNeighborPos;
+        private static bool panContinuityChecked;
         private static Map panStartMap;
         private static readonly StringBuilder report = new StringBuilder();
 
@@ -362,6 +364,7 @@ namespace RimExodusBorderless
             panPath.Clear();
             panIndex = 0;
             panSwitched = false;
+            panContinuityChecked = false;
             panSwitchIndex = -1;
             panStartMap = testNeighbor;
             BuildPanPath();
@@ -410,6 +413,28 @@ namespace RimExodusBorderless
                     panSwitched = true;
                     panSwitchIndex = panIndex;
                     panSwitchPoint = actual;
+                    // 切图当帧的镜头还被 FrameRepair 锁在旧图坐标系；等两帧恢复 postSwitch
+                    // 后再做世界位置连续性回归，否则会拿旧图坐标误判。
+                    NextFrame(2);
+                    return;
+                }
+
+                if (!panContinuityChecked)
+                {
+                    panContinuityChecked = true;
+                    if (SeamlessViewProjection.TryProject(testNeighbor, Vector3.zero, home, out var offset))
+                    {
+                        var expectedHome = panLastNeighborPos + offset;
+                        var jump = (actual - expectedHome).magnitude;
+                        if (jump > 8f)
+                        {
+                            Fail("pan " + testNeighbor.uniqueID + " camera jumped on switch: neighborPos="
+                                 + V(panLastNeighborPos) + " expectedHome=" + V(expectedHome)
+                                 + " actual=" + V(actual) + " jump=" + jump.ToString("F1"));
+                            FinishPanCase();
+                            return;
+                        }
+                    }
                 }
 
                 if (panIndex == 0)
@@ -454,6 +479,7 @@ namespace RimExodusBorderless
                 return;
             }
 
+            panLastNeighborPos = actual;
             panIndex++;
             if (panIndex >= panPath.Count)
             {

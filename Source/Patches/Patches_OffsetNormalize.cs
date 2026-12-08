@@ -50,6 +50,10 @@ namespace RimExodusBorderless
                     + " cap=(" + delta.x.ToString("F1") + "," + delta.z.ToString("F1") + ")");
         }
 
+        /// <summary>地图全部 FinalizeInit 后清一次：地图生成/读档途中算出的偏移可能还没定稿，
+        /// 一旦缓存就会让 A→B 与 B→A 不一致（2026-12-08 bug41：过缝镜头落到目标图尽头）。</summary>
+        internal static void ClearCache() => cache.Clear();
+
         internal static bool TryGetCached(Map from, Map to, out Vector3 delta)
         {
             delta = Vector3.zero;
@@ -60,5 +64,11 @@ namespace RimExodusBorderless
         private static void PostfixUnused()
         {
         }
+    }
+
+    [HarmonyPatch(typeof(Verse.Map), nameof(Verse.Map.FinalizeInit))]
+    internal static class Patch_OffsetNormalize_ClearOnMapReady
+    {
+        private static void Postfix() => Patch_OffsetNormalize_Vector3.ClearCache();
     }
 }
