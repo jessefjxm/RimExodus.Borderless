@@ -50,8 +50,10 @@ namespace RimExodusBorderless
             RegisterManualPatches(harmony);
             Patch_CrossMapMeleeGuard.Install(harmony);
             Patch_SpecialTreesSeamlessGuard.Install(harmony);
+#if RIMEXODUS_DEV_PROBES
             SeamTerrainDump.Install(harmony);
             SeamVertexDump.Install(harmony);
+#endif
             DeterministicTerrainPatches.Install(harmony);
             // 2026-12-08 接缝顶点裁决 + 全球海岸线（Phase 1/2）。两者都只影响之后新生成的地图。
             VertexPatch.Install(harmony);
@@ -113,12 +115,6 @@ namespace RimExodusBorderless
         /// </summary>
         internal static void RegisterManualPatches(Harmony harmony)
         {
-            // 规范化邻居偏移：TryProject 的 Vector3 重载带 `out`，没法用特性绑定。
-            TryBind(harmony, "SeamlessViewProjection.TryProject(Vector3)",
-                () => AccessTools.Method(typeof(SeamlessViewProjection), "TryProject",
-                    new[] { typeof(Map), typeof(Vector3), typeof(Map), typeof(Vector3).MakeByRefType() }),
-                typeof(Patch_OffsetNormalize_Vector3), "Prefix", "Postfix");
-
             // 鼠标拾取归属：按渲染顺序取最上层邻图（接缝拐角处主 mod 的正序会选到下面那张）。
             TryBind(harmony, "SeamlessMapUtility.TryResolveMapPosition (topmost owner)",
                 () => AccessTools.Method(typeof(SeamlessMapUtility), nameof(SeamlessMapUtility.TryResolveMapPosition),
@@ -240,9 +236,6 @@ namespace RimExodusBorderless
             CheckRow(listing, "RimExodusBorderless_SettingsSeamBakeLabel",
                 "RimExodusBorderless_SettingsSeamBakeTip",
                 v => Settings.seamBakeEnabled = v, Settings.seamBakeEnabled);
-            CheckRow(listing, "RimExodusBorderless_SettingsViewBackdropLabel",
-                "RimExodusBorderless_SettingsViewBackdropTip",
-                v => Settings.viewBackdropEnabled = v, Settings.viewBackdropEnabled);
             CheckRow(listing, "RimExodusBorderless_SettingsHideHoleShadowLabel",
                 "RimExodusBorderless_SettingsHideHoleShadowTip",
                 v => Settings.hideHoleShadow = v, Settings.hideHoleShadow);
@@ -260,10 +253,6 @@ namespace RimExodusBorderless
                     Settings.autoLoadRing = i;
             }
             listing.Gap(6f);
-
-            CheckRow(listing, "RimExodusBorderless_SettingsNormalizeOffsetsLabel",
-                "RimExodusBorderless_SettingsNormalizeOffsetsTip",
-                v => Settings.normalizeNeighborOffsets = v, Settings.normalizeNeighborOffsets);
 
             CheckRow(listing, "RimExodusBorderless_SettingsSectionBudgetLabel",
                 "RimExodusBorderless_SettingsSectionBudgetTip",

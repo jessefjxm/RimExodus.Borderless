@@ -464,24 +464,6 @@ namespace RimExodusBorderless
             }
         }
 
-        /// <summary>
-        /// 该格在本图坐标下归**另一张图**（顶点裁决的 owner）。
-        /// `SeamGapWater` 用它避让：归邻图的缝格由邻图负责画，本图再写水就是双画。
-        /// 开关关掉时恒 false，`SeamGapWater` 行为与之前完全一致。
-        /// </summary>
-        internal static bool IsForeignOwned(PlanetTile tile, int mapSize, IntVec3 cell)
-        {
-            if (!Active) return false;
-            try
-            {
-                var set = Ensure(tile, mapSize);
-                return set != null && set.Foreign.Count > 0 && set.Foreign.ContainsKey(cell);
-            }
-            catch
-            {
-                return false;
-            }
-        }
 
         private static readonly Dictionary<(PlanetTile tile, int mapSize), Map> mapByTile =
             new Dictionary<(PlanetTile, int), Map>();

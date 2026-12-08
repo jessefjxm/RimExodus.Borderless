@@ -1,3 +1,5 @@
+// dev-only：发布构建用 `#if RIMEXODUS_DEV_PROBES` 排除（构建时 -p:DevProbes=true 才编进来）。
+#if RIMEXODUS_DEV_PROBES
 using System;
 using System.Globalization;
 using System.IO;
@@ -58,3 +60,4 @@ namespace RimExodusBorderless
         }
     }
 }
+#endif

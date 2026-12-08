@@ -52,7 +52,6 @@ namespace RimExodusBorderless
         /// 注意：RE 的「原生邻图渲染」开关（`nativeNeighborRendering`）打开时，本包不经过 RE 的邻图收集器，
         /// 补画不生效——那条路径由 REF 的渲染计划接管。
         /// </summary>
-        public bool viewBackdropEnabled = true;
 
         // ===== 交互 =====
 
@@ -93,7 +92,6 @@ namespace RimExodusBorderless
         /// 同一张图从两侧看会差 1 格（A→B 与 B→A 不是严格相反）。开启后本包缓存每对地图第一次
         /// 观察到的平移量，反方向一律取其相反数，保证两边一致。属于接管主 mod 行为，故默认关。
         /// </summary>
-        public bool normalizeNeighborOffsets = false;
 
         /// <summary>
         /// 邻图 section 重建分帧预算（2026-12-06 用户要求）：首次把镜头移到新区域时，RimExodus 会在
@@ -178,7 +176,6 @@ namespace RimExodusBorderless
         /// 只处理距本图多边形 ≤3 格、且 5×5 采样里水占多数的格；更外围的 void 保持原样。
         /// 与 `seamBakeEnabled` 不冲突：写过的格不再是 void，烘焙会自然跳过。
         /// </summary>
-        public bool seamGapWater = true;
 
         /// <summary>
         /// 三图交点顶点裁决（2026-12-08，默认开）：三张图共享同一世界顶点，但三条边不会精确交于同一点，
@@ -220,12 +217,10 @@ namespace RimExodusBorderless
             Scribe_Values.Look(ref seamBakeEnabled, "seamBakeEnabled", true);
             Scribe_Values.Look(ref hideHoleShadow, "hideHoleShadow", false);
             Scribe_Values.Look(ref hideVoidLighting, "hideVoidLighting", false);
-            Scribe_Values.Look(ref viewBackdropEnabled, "viewBackdropEnabled", true);
             Scribe_Values.Look(ref continuousCamera, "continuousCamera", true);
             Scribe_Values.Look(ref holdPawnAtSeam, "holdPawnAtSeam", true);
             Scribe_Values.Look(ref focusSwitchCamera, "focusSwitchCamera", true);
             Scribe_Values.Look(ref keepVisibleRingAwake, "keepVisibleRingAwake", true);
-            Scribe_Values.Look(ref normalizeNeighborOffsets, "normalizeNeighborOffsets", false);
             Scribe_Values.Look(ref autoLoadRing, "autoLoadRing", 1);
             // 旧档兼容：字段已退役，只读回不写行为（避免 Scribe 报「未知节点」以外的问题）。
             Scribe_Values.Look(ref clampCameraToCoverage, "clampCameraToCoverage", true);
@@ -235,7 +230,6 @@ namespace RimExodusBorderless
             Scribe_Values.Look(ref hideCurrentEmptyMapGroup, "hideCurrentEmptyMapGroup", true);
             Scribe_Values.Look(ref blockCrossMapMeleeFallback, "blockCrossMapMeleeFallback", true);
             Scribe_Values.Look(ref skipSpecialTreesOnSeamlessMaps, "skipSpecialTreesOnSeamlessMaps", true);
-            Scribe_Values.Look(ref seamGapWater, "seamGapWater", true);
             Scribe_Values.Look(ref neighborSectionBudget, "neighborSectionBudget", true);
             Scribe_Values.Look(ref neighborSectionBudgetPerFrame, "neighborSectionBudgetPerFrame", 6);
             Scribe_Values.Look(ref deterministicWorldGen, "deterministicWorldGen", true);

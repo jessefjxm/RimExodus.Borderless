@@ -10,6 +10,9 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <Configurations>Debug;Release</Configurations>
     <Platforms>AnyCPU</Platforms>
+    <!-- dev 探针默认**不进发布构建**：只有显式 -p:DevProbes=true 时才定义
+         RIMEXODUS_DEV_PROBES，把 Dev*.cs / Diagnostics/* 编进来做实机验收。 -->
+    <DefineConstants Condition="'$(DevProbes)' == 'true'">$(DefineConstants);RIMEXODUS_DEV_PROBES</DefineConstants>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <OutputPath>..\$(RimWorldVersion)\Assemblies\</OutputPath>
