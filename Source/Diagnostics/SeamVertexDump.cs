@@ -143,7 +143,8 @@ namespace RimExodusBorderless
               .Append(" maps=").Append(Find.Maps.Count)
               .Append(" shadowItems=").Append(SeamShadowReadOnly.CountShadowItems(host))
               .Append(" shadowHaul=").Append(SeamShadowReadOnly.VerifyWithPawn(host))
-              .Append(" clickRoute=").Append(ProbeClickRoute(host));
+              .Append(" clickRoute=").Append(ProbeClickRoute(host))
+              .Append(" totals=").Append(ProbeTotals());
             // 相机世界位置（bug30 用）：切图前后比这个数就能判断镜头有没有被夹走。
             if (CameraPan.Ready)
             {
@@ -396,6 +397,45 @@ namespace RimExodusBorderless
         /// 用来验证点击路由的"路由到邻图（有实体）"分支。
         /// 输出 `routeCand a=.. b=.. cell=x,z local=x,z polyA=1 polyB=1 thingsA=.. thingsB=..`。
         /// </summary>
+        /// <summary>
+        /// dev：跨图关键 def 总量（银/钢/污物）。用来验"镜像不会在会话内持续增殖"：
+        /// 同一会话多次 dump 的 totals 必须完全一致。
+        /// </summary>
+        private static string ProbeTotals()
+        {
+            try
+            {
+                var sb = new System.Text.StringBuilder();
+                string[] names = { "Silver", "Steel", "Filth_Dirt" };
+                for (var i = 0; i < names.Length; i++)
+                {
+                    var def = DefDatabase<ThingDef>.GetNamedSilentFail(names[i]);
+                    if (def == null) continue;
+                    var total = 0;
+                    var maps = Find.Maps;
+                    for (var m = 0; m < maps.Count; m++)
+                    {
+                        var map = maps[m];
+                        if (map == null || map.Disposed) continue;
+                        var list = map.listerThings?.ThingsOfDef(def);
+                        if (list == null) continue;
+                        for (var k = 0; k < list.Count; k++)
+                        {
+                            var t = list[k];
+                            if (t == null || t.Destroyed || !t.Spawned) continue;
+                            total += t.stackCount;
+                        }
+                    }
+                    sb.Append(names[i]).Append('=').Append(total).Append(';');
+                }
+                return sb.ToString();
+            }
+            catch (Exception ex)
+            {
+                return "failed:" + ex.GetType().Name;
+            }
+        }
+
         private static void ScanRouteCandidates(System.Text.StringBuilder sb)
         {
             try
