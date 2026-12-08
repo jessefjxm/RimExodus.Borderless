@@ -204,10 +204,13 @@ namespace RimExodusBorderless
         public bool seamLiveMirror = true;
 
         /// <summary>
-        /// 接缝影子实体只读（2026-12-08）：实体在自己地图的多边形之外时，它是替对侧画的影子，
-        /// 只允许看、不允许搬。用来消掉"镜像导致同一物品在两图各搬一次"的副作用。
+        /// 接缝影子实体只读（2026-12-08）：实体在自己地图的多边形之外时不允许搬运。
+        ///
+        /// **默认已关闭**（2026-12-08 晚）：它原本是为"物品被镜像成两份"设计的补丁，
+        /// 但 `seam-one-copy-two-views` 方案落地后物品**只留一份**、不再复制，这条规则就只剩副作用——
+        /// 玩家把物品丢在接缝带（多边形外）时会捡不起来。保留开关是为了需要严格单源时能再打开。
         /// </summary>
-        public bool seamShadowReadOnly = true;
+        public bool seamShadowReadOnly = false;
 
         /// <summary>总开关（设置对象缺失的极早期调用按"开"处理，与默认值一致）。</summary>
         internal static bool MasterEnabled => BorderlessMod.Settings == null || BorderlessMod.Settings.endlessWorldEnabled;
@@ -240,7 +243,7 @@ namespace RimExodusBorderless
             Scribe_Values.Look(ref vertexPatch, "vertexPatch", true);
             Scribe_Values.Look(ref deterministicCoast, "deterministicCoast", true);
             Scribe_Values.Look(ref seamLiveMirror, "seamLiveMirror", true);
-            Scribe_Values.Look(ref seamShadowReadOnly, "seamShadowReadOnly", true);
+            Scribe_Values.Look(ref seamShadowReadOnly, "seamShadowReadOnly", false);
             autoLoadRing = autoLoadRing < 0 ? 0 : (autoLoadRing > 5 ? 5 : autoLoadRing);
             base.ExposeData();
         }
