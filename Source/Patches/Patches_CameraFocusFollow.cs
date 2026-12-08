@@ -145,6 +145,8 @@ namespace RimExodusBorderless
 
             // 走原版 setter：它负责休眠唤醒、殖民者栏刷新、地图 UI 通知等一整套切图语义。
             // 原生相机位置随后覆盖为"同一世界位置在新图坐标系里的坐标"。
+            // 告诉 FrameRepair：这次是保持世界位置的连续过缝，不要再按"视野没覆盖"把镜头甩回记忆位置。
+            FrameRepair.MarkPreservedCameraSwitch();
             Current.Game.CurrentMap = target;
             driver.SetRootPosAndSize(newPos, size);
             CameraPan.ApplyToTransform(driver);

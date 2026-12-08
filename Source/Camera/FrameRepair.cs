@@ -53,6 +53,9 @@ namespace RimExodusBorderless
         /// <summary>有一次切图等着做"视野覆盖"验证。</summary>
         private static bool pending;
         private static Map pendingTarget;
+        private static bool pendingPreservedCamera;
+        private static bool nextSwitchPreservesCamera;
+        private static int preservedSwitchFrame = -1;
 
         /// <summary>切图前目标图的记忆镜头位置（原版 `Notify_SwitchedMap` 会跳到这里）。</summary>
         private static Vector3 pendingFallback;
@@ -82,8 +85,18 @@ namespace RimExodusBorderless
         private static float postSwitchCameraSize;
         private static bool camAligned;
 
+        /// <summary>
+        /// 下一次切图是 CameraFocusFollow 自己做的“保持世界位置”切图：不要再做视野覆盖兜底。
+        /// 连续镜头过缝时相机本来就压在接缝/邻图边缘，兜底把镜头甩到记忆位置只会制造跳变
+        /// （2026-12-08 bug41）。
+        /// </summary>
+        internal static void MarkPreservedCameraSwitch() => nextSwitchPreservesCamera = true;
+
         internal static void MarkSwitch(Map target)
         {
+            pendingPreservedCamera = nextSwitchPreservesCamera;
+            nextSwitchPreservesCamera = false;
+            if (pendingPreservedCamera) preservedSwitchFrame = Time.frameCount;
             if (target == null || target.Disposed) return;
             try
             {
@@ -433,6 +446,10 @@ namespace RimExodusBorderless
         {
             if (Settings != null && !Settings.repairMidFrameSwitch) return;
             if (camAligned) return;
+            // 连续镜头过缝是 CameraFocusFollow 在帧起点切图；它已经把镜头落到新图坐标。
+            // 这里再锁回旧图坐标系会和“保持世界位置”的目标打架，恢复时还会被 CameraRange
+            // 当成新图坐标二次夹取（2026-12-08 bug41：过缝后跳到出生图右上）。
+            if (preservedSwitchFrame == Time.frameCount) return;
             if (!CameraPan.Ready) return;
             var current = Find.CurrentMap;
             if (current == null || current.Disposed) return;
@@ -638,8 +655,17 @@ namespace RimExodusBorderless
 
         private static void ValidateFocusSwitch()
         {
+            // 帧中切图后，AlignCameraWithComposite 会把镜头临时放回旧图坐标系；这时当前图与镜头
+            // 坐标系本来就不同，不能拿它做“新图视野覆盖”判定，否则会把镜头甩到记忆位置
+            // （2026-12-08 bug41：连续横移过缝时突然跳到出生图右上）。等下一帧恢复镜头后再验。
+            if (camAligned) return;
             if (!pending) return;
             pending = false;
+            if (pendingPreservedCamera)
+            {
+                pendingPreservedCamera = false;
+                return;
+            }
             if (Settings != null && !Settings.focusSwitchCamera) return;
 
             var current = Find.CurrentMap;
