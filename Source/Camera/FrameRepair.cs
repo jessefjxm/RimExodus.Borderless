@@ -55,6 +55,7 @@ namespace RimExodusBorderless
         private static Map pendingTarget;
         private static bool pendingPreservedCamera;
         private static bool nextSwitchPreservesCamera;
+        private static int preservedSwitchFrame = -1;
 
         /// <summary>切图前目标图的记忆镜头位置（原版 `Notify_SwitchedMap` 会跳到这里）。</summary>
         private static Vector3 pendingFallback;
@@ -135,6 +136,13 @@ namespace RimExodusBorderless
         {
             pendingPreservedCamera = nextSwitchPreservesCamera;
             nextSwitchPreservesCamera = false;
+            if (pendingPreservedCamera)
+            {
+                preservedSwitchFrame = Time.frameCount;
+                // 连续过缝不再做旧帧对齐：镜头由 CameraFocusFollow 直接落到新图坐标，
+                // 这一帧和后续两帧都禁止 AlignCameraWithComposite 把它锁回旧图。
+                alignSuppressedUntilFrame = Time.frameCount + 5;
+            }
             if (target == null || target.Disposed) return;
             try
             {
@@ -483,6 +491,9 @@ namespace RimExodusBorderless
         internal static void AlignCameraWithComposite()
         {
             if (Settings != null && !Settings.repairMidFrameSwitch) return;
+            // 连续过缝由 CameraFocusFollow 自己保持世界位置：不能再锁旧帧，否则镜头会晚一帧/被夹到目标图边缘。
+            if (focusTargetCameraSet) return;
+            if (preservedSwitchFrame == Time.frameCount) return;
             if (Time.frameCount <= alignSuppressedUntilFrame) return;
             if (camAligned) return;
             if (!CameraPan.Ready) return;

@@ -51,12 +51,11 @@ namespace RimExodusBorderless
         private static Vector3 manualFocusAnchor;
         private static Map manualFocusAnchorMap;
 
-        // 切图后 1..N 帧强制保持新图的小数镜头，防止旧图对齐/覆盖兜底把它留在旧坐标。
-        private static Map holdCameraMap;
-        private static Vector3 holdCameraPos;
-        private static float holdCameraSize;
-        private static int holdCameraFrom;
-        private static int holdCameraUntil;
+        // 切图当帧/下一帧的“目标镜头”：在所有 LateUpdate/延迟 Apply 之后强制落位。
+        private static Map forcedCameraMap;
+        private static Vector3 forcedCameraPos;
+        private static float forcedCameraSize;
+        private static int forcedCameraUntil;
 
         /// <summary>锚点容差（格）：点中缝上的东西后允许在原地附近观察，移动超过这个距离才放行。</summary>
         private const float ManualFocusSlack = 8f;
@@ -93,23 +92,27 @@ namespace RimExodusBorderless
             }
         }
 
+        /// <summary>Game.UpdatePlay 末尾再强制一次目标镜头：此时 deferred ApplyPositionToGameObject
+        /// 和旧 composite 的相机覆盖都已经发生，随后才真正绘制。</summary>
+        internal static void EnforceForcedCamera()
+        {
+            if (forcedCameraMap == null || forcedCameraMap != Find.CurrentMap) return;
+            if (Time.frameCount > forcedCameraUntil) return;
+            var driver = Find.CameraDriver;
+            if (driver == null || !CameraPan.Ready) return;
+            var p = CameraPan.RootPosition(driver);
+            if ((p - forcedCameraPos).sqrMagnitude < 0.01f) return;
+            driver.SetRootPosAndSize(new Vector3(forcedCameraPos.x, 0f, forcedCameraPos.z), forcedCameraSize);
+            CameraPan.ApplyToTransform(driver);
+            CameraPan.InvalidateViewRect();
+        }
+
         internal static void Tick()
         {
-            // 上一帧为“旧图合成”把镜头锁在 preSwitch 坐标；这一帧必须先恢复 postSwitch
+            // 上一帧为“旧图合成”把锁镜头的坐标恢复为目标图坐标；这一帧必须先恢复 postSwitch
             // （新图的小数世界位置）。原先只定义了 RestoreAlignedCameraIfPending 却没有调用点，
             // 镜头会以旧图坐标落在新图里，被 CameraRange 夹到目标图边缘（2026-12-08 bug41 老问题）。
             FrameRepair.RestoreAlignedCameraIfPending();
-            if (holdCameraMap != null && holdCameraMap == Find.CurrentMap
-                && Time.frameCount >= holdCameraFrom && Time.frameCount <= holdCameraUntil)
-            {
-                var hd = Find.CameraDriver;
-                if (hd != null && CameraPan.Ready)
-                {
-                    hd.SetRootPosAndSize(new Vector3(holdCameraPos.x, 0f, holdCameraPos.z), holdCameraSize);
-                    CameraPan.ApplyToTransform(hd);
-                    CameraPan.InvalidateViewRect();
-                }
-            }
             if (!BorderlessSettings.MasterEnabled) return;
             if (!CameraRange.Enabled || !CameraPan.Ready) return;
             if (Current.Game == null) return;
@@ -165,11 +168,10 @@ namespace RimExodusBorderless
             lastFromMapId = current.uniqueID;
             noReturnUntilFrame = Time.frameCount + NoReturnFrames;
             FrameRepair.SetFocusTargetCamera(target, newPos, size);
-            holdCameraMap = target;
-            holdCameraPos = newPos;
-            holdCameraSize = size;
-            holdCameraFrom = Time.frameCount + 1;
-            holdCameraUntil = Time.frameCount + 6;
+            forcedCameraMap = target;
+            forcedCameraPos = newPos;
+            forcedCameraSize = size;
+            forcedCameraUntil = Time.frameCount + 2;
 
             // 走原版 setter：它负责休眠唤醒、殖民者栏刷新、地图 UI 通知等一整套切图语义。
             // 原生相机位置随后覆盖为"同一世界位置在新图坐标系里的坐标"。
@@ -207,5 +209,7 @@ namespace RimExodusBorderless
         // 切图后新图会闪一帧（2026-12-08 bug41）。
         [HarmonyPriority(900)]
         private static void Prefix() => CameraFocusFollow.Tick();
+
+        private static void Postfix() => CameraFocusFollow.EnforceForcedCamera();
     }
 }
