@@ -20,22 +20,18 @@ namespace RimExodusBorderless
     /// - 2.3 在无效地图内移动、没进入有效地图 ⇒ 不切。
     ///
     /// 判定 2.2 的边界：地图不是被我们自己切走的、且落在无效图上 ⇒ 玩家点入。
-    /// 另有 10 帧静默期 + 90 帧回切冷却：两张相邻图的方框有大块重叠，没有冷却会在重叠区里来回弹。
+    /// 自动切图后只保留 1 帧重入保护（防同一帧重复切），不做多帧静默/回切冷却：
+    /// 中心进入有效图必须立刻切，任何 10/90 帧冷却都会表现成“停下来一秒才切”（2026-12-08 用户复现）。
     ///
     /// 调用时点：`Game.UpdatePlay` 前缀（帧起点）。RimExodus Framework 在帧后半冻结"本帧宿主"，
     /// 放在帧起点则本帧的计划、宿主与相机从第一帧起就一致；放在 tick 中间切图会白花一帧。
     /// </summary>
     internal static class CameraFocusFollow
     {
-        /// <summary>切图后的静默期：任何来源刚切完图，这段时间内不再自动切（防同帧反复）。</summary>
-        private const int SuppressFrames = 10;
-
-        /// <summary>回切冷却：刚离开的图在 N 帧内不再被自动切回（pawn 过缝后镜头停在缝上时防"过缝闪一下"）。</summary>
-        private const int NoReturnFrames = 90;
+        /// <summary>自动切图后的重入保护：只挡同一帧的重复调用，不延迟下一次切图。</summary>
+        private const int SuppressFrames = 1;
 
         private static int suppressUntilFrame;
-        private static int lastFromMapId = -1;
-        private static int noReturnUntilFrame;
         private static int lastLogTick = -1000;
 
         /// <summary>上一帧看到的当前地图（识别"地图是被别人切走的" = 玩家点击切换）。</summary>
@@ -159,14 +155,11 @@ namespace RimExodusBorderless
             var pos = CameraPan.RootPosition(driver);
             if (!CameraRange.TryFindValidMapAt(pos, current, out var target) || target == null || target == current)
                 return;
-            if (target.uniqueID == lastFromMapId && Time.frameCount < noReturnUntilFrame) return;
             if (!SeamlessViewProjection.TryProject(current, pos, target, out var projected)) return;
 
             var size = driver.RootSize;
             var newPos = new Vector3(projected.x, 0f, projected.z);
             suppressUntilFrame = Time.frameCount + SuppressFrames;
-            lastFromMapId = current.uniqueID;
-            noReturnUntilFrame = Time.frameCount + NoReturnFrames;
             FrameRepair.SetFocusTargetCamera(target, newPos, size);
             forcedCameraMap = target;
             forcedCameraPos = newPos;
