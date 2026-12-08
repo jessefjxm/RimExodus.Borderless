@@ -110,7 +110,9 @@ namespace RimExodusBorderless
               .Append(" neighbours=").Append(neighbors.Count)
               .Append(" vertexPatchOn=").Append(VertexPatch.Active ? 1 : 0)
               .Append(" coastOn=").Append(GlobalCoast.Active ? 1 : 0)
-              .Append(" maps=").Append(Find.Maps.Count);
+              .Append(" maps=").Append(Find.Maps.Count)
+              .Append(" shadowItems=").Append(SeamShadowReadOnly.CountShadowItems(host))
+              .Append(" shadowHaul=").Append(SeamShadowReadOnly.VerifyWithPawn(host));
             // 相机世界位置（bug30 用）：切图前后比这个数就能判断镜头有没有被夹走。
             if (CameraPan.Ready)
             {

@@ -60,6 +60,7 @@ namespace RimExodusBorderless
             VoidThingCleanup.Install(harmony);
             SeamBandFilthMirror.Install(harmony);
             SeamLiveMirror.Install(harmony);
+            SeamShadowReadOnly.Install(harmony);
 
             Log.Message("[RimExodus.Borderless] build=backport-1.1.0");
             Log.Message("[RimExodus.Borderless] loaded. GetPatchedMethods: "

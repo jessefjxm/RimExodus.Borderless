@@ -1,0 +1,196 @@
+using System;
+using System.Collections.Generic;
+using HarmonyLib;
+using RimExodus;
+using RimWorld;
+using UnityEngine;
+using Verse;
+using Verse.AI;
+
+namespace RimExodusBorderless
+{
+    /// <summary>
+    /// 接缝**影子实体只读**（2026-12-08，阶段 C 收尾）。
+    ///
+    /// 【问题】接缝带（本图多边形之外、但对侧多边形之内）里的实体只有视觉效果：那格真正的主人是
+    /// 覆盖它的那张图。为了"两侧看到同一批东西"，`SeamBandFilthMirror` / `SeamLiveMirror` 会把它们
+    /// 复制到对侧 —— 于是同一件物品在两图上各有一份，两边都能搬 = 刷资源。
+    ///
+    /// 【判据】不需要登记表、也不加任何可见标记（红叉会破坏"两侧一致"的外观）：
+    /// **实体在自己地图的多边形之外 ⇒ 它是影子**。这条判据是纯几何的、可重算的、不依赖存档，
+    /// 而且正对"多边形外的格本图只是替对侧画"这个事实。
+    ///
+    /// 【做法】只在**动手路径**上拦：影子不可被自动搬运/强制搬运。看得见、摸得到（能被选中查看），
+    /// 但搬不走；真正能搬的是多边形内那份（也就是主人图上的那一份）。
+    ///
+    /// 【范围】只拦搬运。建造/拆除/攻击暂不拦（建筑目前不参与镜像，见 `IsMirroredThing`）。
+    ///
+    /// 门控：总开关 + `vertexPatch` + `seamShadowReadOnly`（默认开）。
+    /// </summary>
+    internal static class SeamShadowReadOnly
+    {
+        private const string VoidDefName = "RimExodus_Void";
+        private static TerrainDef voidDef;
+
+        private static readonly Dictionary<int, List<Vector2>> polygons = new Dictionary<int, List<Vector2>>();
+        private static readonly Dictionary<int, bool> polygonFailed = new Dictionary<int, bool>();
+        /// <summary>被拦下的搬运判定次数（dev 探针用，验证补丁真的生效）。</summary>
+        internal static int blockedCount;
+
+        internal static void Install(Harmony harmony)
+        {
+            try
+            {
+                var target = AccessTools.Method(typeof(HaulAIUtility), nameof(HaulAIUtility.PawnCanAutomaticallyHaul),
+                    new[] { typeof(Pawn), typeof(Thing), typeof(bool) });
+                if (target == null)
+                {
+                    Log.Warning("[RimExodus.Borderless] seam shadow read-only not installed: PawnCanAutomaticallyHaul not found");
+                    return;
+                }
+                harmony.Patch(target, prefix: new HarmonyMethod(
+                    AccessTools.Method(typeof(SeamShadowReadOnly), nameof(PawnCanAutomaticallyHaulPrefix))));
+                Log.Message("[RimExodus.Borderless] seam shadow read-only bound (things outside their own polygon can't be hauled).");
+            }
+            catch (Exception ex)
+            {
+                Log.Warning("[RimExodus.Borderless] seam shadow read-only bind failed: " + ex.Message);
+            }
+        }
+
+        private static bool Active
+        {
+            get
+            {
+                if (!BorderlessSettings.MasterEnabled) return false;
+                var settings = BorderlessMod.Settings;
+                if (settings != null && !settings.vertexPatch) return false;
+                if (settings != null && !settings.seamShadowReadOnly) return false;
+                return true;
+            }
+        }
+
+        /// <summary>实体是否落在自己地图的多边形之外（= 接缝带里的影子）。</summary>
+        internal static bool IsShadow(Thing thing)
+        {
+            if (thing == null || thing.Destroyed || !thing.Spawned) return false;
+            var map = thing.MapHeld;
+            if (map == null || map.Disposed || map.IsPocketMap) return false;
+            var cell = thing.PositionHeld;
+            if (!cell.InBounds(map)) return false;
+            var poly = PolygonFor(map);
+            if (poly == null || poly.Count < 3) return false;
+            try
+            {
+                return !SeamlessPolygonGeometry.ContainsPoint(poly, map.Size.x, cell);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static List<Vector2> PolygonFor(Map map)
+        {
+            if (polygons.TryGetValue(map.uniqueID, out var cached)) return cached;
+            if (polygonFailed.ContainsKey(map.uniqueID)) return null;
+            List<Vector2> poly = null;
+            try
+            {
+                if (map.Tile.Valid)
+                    poly = SeamlessPolygonGeometry.BuildPolygonVertices(map.Tile.tileId, map.Size.x);
+            }
+            catch
+            {
+                poly = null;
+            }
+            if (poly == null || poly.Count < 3)
+            {
+                polygonFailed[map.uniqueID] = true;
+                return null;
+            }
+            polygons[map.uniqueID] = poly;
+            return poly;
+        }
+
+        private static bool PawnCanAutomaticallyHaulPrefix(Thing t, ref bool __result)
+        {
+            try
+            {
+                if (!Active) return true;
+                if (t == null || t.def == null || t.def.category != ThingCategory.Item) return true;
+                if (voidDef == null) voidDef = DefDatabase<TerrainDef>.GetNamedSilentFail(VoidDefName);
+                if (!IsShadow(t)) return true;
+                __result = false;
+                blockedCount++;
+                return false;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
+        /// <summary>dev 探针：拿真实 pawn 调一次原版判定，验证影子物品确实被判"不可搬"。</summary>
+        internal static string VerifyWithPawn(Map map)
+        {
+            try
+            {
+                var poly = PolygonFor(map);
+                if (poly == null) return "noPolygon";
+                Pawn pawn = null;
+                var allPawns = map.mapPawns?.AllPawnsSpawned;
+                if (allPawns != null && allPawns.Count > 0) pawn = allPawns[0];
+                if (pawn == null) return "noPawn";
+                var all = map.listerThings.AllThings;
+                if (all == null) return "noThings";
+                var before = blockedCount;
+                var shadows = 0;
+                var blocked = 0;
+                for (var i = 0; i < all.Count && shadows < 3; i++)
+                {
+                    var t = all[i];
+                    if (t == null || t.Destroyed || !t.Spawned) continue;
+                    if (t.def == null || t.def.category != ThingCategory.Item) continue;
+                    var c = t.PositionHeld;
+                    if (!c.InBounds(map)) continue;
+                    if (SeamlessPolygonGeometry.ContainsPoint(poly, map.Size.x, c)) continue;
+                    shadows++;
+                    if (!HaulAIUtility.PawnCanAutomaticallyHaul(pawn, t, false)) blocked++;
+                }
+                return "shadows=" + shadows + " blocked=" + blocked + " counterDelta=" + (blockedCount - before);
+            }
+            catch (System.Exception ex)
+            {
+                return "failed:" + ex.GetType().Name;
+            }
+        }
+
+        /// <summary>dev 探针：某张图上"多边形外的物品"数量（影子物品数）。</summary>
+        internal static int CountShadowItems(Map map)
+        {
+            try
+            {
+                var poly = PolygonFor(map);
+                if (poly == null) return 0;
+                var all = map.listerThings.AllThings;
+                if (all == null) return 0;
+                var n = 0;
+                for (var i = 0; i < all.Count; i++)
+                {
+                    var t = all[i];
+                    if (t == null || t.Destroyed || !t.Spawned) continue;
+                    if (t.def == null || t.def.category != ThingCategory.Item) continue;
+                    var c = t.PositionHeld;
+                    if (!c.InBounds(map)) continue;
+                    if (!SeamlessPolygonGeometry.ContainsPoint(poly, map.Size.x, c)) n++;
+                }
+                return n;
+            }
+            catch
+            {
+                return -1;
+            }
+        }
+    }
+}

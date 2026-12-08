@@ -203,6 +203,12 @@ namespace RimExodusBorderless
         /// </summary>
         public bool seamLiveMirror = true;
 
+        /// <summary>
+        /// 接缝影子实体只读（2026-12-08）：实体在自己地图的多边形之外时，它是替对侧画的影子，
+        /// 只允许看、不允许搬。用来消掉"镜像导致同一物品在两图各搬一次"的副作用。
+        /// </summary>
+        public bool seamShadowReadOnly = true;
+
         /// <summary>总开关（设置对象缺失的极早期调用按"开"处理，与默认值一致）。</summary>
         internal static bool MasterEnabled => BorderlessMod.Settings == null || BorderlessMod.Settings.endlessWorldEnabled;
 
@@ -234,6 +240,7 @@ namespace RimExodusBorderless
             Scribe_Values.Look(ref vertexPatch, "vertexPatch", true);
             Scribe_Values.Look(ref deterministicCoast, "deterministicCoast", true);
             Scribe_Values.Look(ref seamLiveMirror, "seamLiveMirror", true);
+            Scribe_Values.Look(ref seamShadowReadOnly, "seamShadowReadOnly", true);
             autoLoadRing = autoLoadRing < 0 ? 0 : (autoLoadRing > 5 ? 5 : autoLoadRing);
             base.ExposeData();
         }
