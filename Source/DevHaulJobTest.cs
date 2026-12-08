@@ -138,18 +138,23 @@ namespace RimExodusBorderless
         private static void Tick()
         {
             var elapsed = Time.frameCount - startFrame;
-            var done = target == null || target.Destroyed || !target.Spawned || worker.jobs == null || worker.jobs.curJob == null;
-            if (!done && elapsed < 3000) return;
+            // 判据只看**真的进了仓库**：`curJob==null` 在作业刚建立那一帧就成立，
+            // 之前用它当完成条件，1 帧就报 finished（2026-12-08 踩过）。
+            var inStorage = target != null && !target.Destroyed && target.Spawned && target.IsInAnyStorage();
+            if (!inStorage && elapsed < 3000) return;
 
             running = false;
             var dir = Path.GetTempPath();
             var total = CountAll(ThingDefOf.Silver);
-            var inStorage = target != null && target.Spawned && target.IsInAnyStorage();
+            var carried = worker != null && worker.carryTracker != null && worker.carryTracker.CarriedThing != null;
+            var workerPos = worker != null ? worker.PositionHeld : IntVec3.Invalid;
             Log2(dir, "finished frames=" + elapsed
+                       + " verdict=" + (inStorage ? "STORED" : "TIMEOUT")
                        + " inStorage=" + (inStorage ? 1 : 0)
+                       + " carried=" + (carried ? 1 : 0)
+                       + " worker=" + workerPos.x + "," + workerPos.z
                        + " totalAfter=" + total
                        + " delta=" + (total - beforeTotal)
-                       + " targetSpawned=" + (target != null && target.Spawned ? 1 : 0)
                        + " blockedByUs=" + SeamShadowReadOnly.blockedCount);
         }
 

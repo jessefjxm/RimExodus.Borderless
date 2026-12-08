@@ -41,6 +41,8 @@ namespace RimExodusBorderless
         private static int rockMirrored;
         private static string destroyErrs = string.Empty;
         private static string spawnErr = string.Empty;
+        private static string thickErrs = string.Empty;
+        private static int thicknessMirrored;
         private static int thingsMirrored;
 
         private static readonly AccessTools.FieldRef<TerrainGrid, Map> mapOfGrid =
@@ -111,6 +113,23 @@ namespace RimExodusBorderless
                     }
                 }
 
+                var thickOk = false;
+                foreach (var name in new[] { "ThickenFilth", "ThinFilth" })
+                {
+                    try
+                    {
+                        var m = AccessTools.Method(typeof(Filth), name);
+                        if (m == null) continue;
+                        harmony.Patch(m, postfix: new HarmonyMethod(
+                            AccessTools.Method(typeof(SeamLiveMirror), nameof(FilthThicknessPostfix))));
+                        thickOk = true;
+                    }
+                    catch (Exception thickEx)
+                    {
+                        thickErrs += name + ":" + thickEx.GetType().Name + ";";
+                    }
+                }
+
                 var roofOk = false;
                 var roofErr = roofTarget == null ? "target-not-found" : string.Empty;
                 if (roofTarget != null)
@@ -135,7 +154,9 @@ namespace RimExodusBorderless
                             + " destroy=" + (destroyOk ? 1 : 0)
                             + " destroyErr=" + (destroyErrs == string.Empty ? "none" : destroyErrs)
                             + " spawn=" + (spawnOk ? 1 : 0)
-                            + " spawnErr=" + (spawnErr == string.Empty ? "none" : spawnErr) + "\n");
+                            + " spawnErr=" + (spawnErr == string.Empty ? "none" : spawnErr)
+                            + " filthThickness=" + (thickOk ? 1 : 0)
+                            + " thickErr=" + (thickErrs == string.Empty ? "none" : thickErrs) + "\n");
                 }
                 catch
                 {
@@ -441,7 +462,8 @@ namespace RimExodusBorderless
             if (__instance == null) return;
             var def = __instance.def;
             if (def == null) return;
-            // 岩体/矿脉 + 物品/污物/建筑：凡是参与镜像的实体，A 删掉 B 也必须没有。
+            // 岩体/矿脉 + 污物/非岩体建筑：凡是 `IsMirroredThing` 认的实体，A 删掉 B 也必须没有。
+            // （可搬运物品已不在镜像集合里 —— one-copy 方案下它只存在一份，没有"对侧那份"可删。）
             var rockLike = def.building != null && (def.building.isNaturalRock || def.mineable);
             if (!rockLike && !IsMirroredThing(__instance)) return;
 
@@ -502,6 +524,69 @@ namespace RimExodusBorderless
                             + " total=" + rockMirrored + "\n");
                     }
                     catch { }
+                }
+            }
+            finally
+            {
+                mirroring = false;
+            }
+        }
+
+        /// <summary>
+        /// 污物**厚度**镜像（2026-12-08 复核补齐）：雨/清理只改 `Filth.thickness` 而不销毁，
+        /// 之前的镜像只在生成/销毁时发生，所以两份厚度会不同步（影响美观/清洁度/疾病/房间统计）。
+        /// 入口是 `ThickenFilth` / `ThinFilth`（原版加厚/变薄都走它们），Postfix 里把厚度抄到对侧。
+        /// 厚度降到 0 时 `ThinFilth` 会 `Destroy()`，那条已经由 `DestroyPrefix` 镜像，这里不重复做。
+        /// </summary>
+        private static void FilthThicknessPostfix(Filth __instance)
+        {
+            if (mirroring) return;
+            if (!Active) return;
+            if (__instance == null || __instance.Destroyed || !__instance.Spawned) return;
+            var map = __instance.MapHeld;
+            if (map == null || map.Disposed || map.IsPocketMap || !map.Tile.Valid) return;
+            if (!finalizedMaps.Contains(map.uniqueID)) return;
+            var cell = __instance.PositionHeld;
+            if (!cell.InBounds(map)) return;
+
+            mirroring = true;
+            try
+            {
+                var maps = Find.Maps;
+                for (var i = 0; i < maps.Count; i++)
+                {
+                    var other = maps[i];
+                    if (other == null || other.Disposed || other == map || other.IsPocketMap) continue;
+                    if (!other.Tile.Valid || other.Tile.Layer != map.Tile.Layer) continue;
+                    if (!finalizedMaps.Contains(other.uniqueID)) continue;
+                    if (other.Size.x != map.Size.x) continue;
+                    var key = ((long)map.uniqueID << 32) | (uint)other.uniqueID;
+                    if (!offsetCache.TryGetValue(key, out var offset))
+                    {
+                        if (!VertexPatch.TryComputeOffset(map.Tile, map.Size.x, other.Tile, other.Size.x, out offset))
+                        {
+                            offsetCache[key] = new IntVec3(int.MinValue, 0, 0);
+                            continue;
+                        }
+                        offsetCache[key] = offset;
+                    }
+                    if (offset.x == int.MinValue) continue;
+                    var local = new IntVec3(cell.x - offset.x, 0, cell.z - offset.z);
+                    if (!local.InBounds(other)) continue;
+                    var list = other.thingGrid?.ThingsListAt(local);
+                    if (list == null) continue;
+                    for (var k = 0; k < list.Count; k++)
+                    {
+                        if (!(list[k] is Filth otherFilth)) continue;
+                        if (otherFilth.Destroyed || otherFilth.def != __instance.def) continue;
+                        if (otherFilth.thickness == __instance.thickness) continue;
+                        try
+                        {
+                            otherFilth.thickness = __instance.thickness;
+                            thicknessMirrored++;
+                        }
+                        catch { }
+                    }
                 }
             }
             finally
