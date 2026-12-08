@@ -42,7 +42,11 @@ namespace RimExodusBorderless
             driver.SetRootPosAndSize(target, driver.RootSize);
             CameraPan.ApplyToTransform(driver);
             CameraPan.InvalidateViewRect();
-            CameraPan.ClampIntoMap(driver, newMap);
+            // 2026-12-08 修 bug30：原来这里 `ClampIntoMap(driver, newMap)` 会把镜头硬夹进**新图方框**。
+            // 新图是空邻图时（用户报的场景），镜头就被从原来的有效图范围拽进邻居方形里
+            // ——「镜头飞到很诡异的地方」+「移动范围被重置成邻居地图」两个症状都是它。
+            // 单一活动范围口径只有一条：**有效地图并集**。夹进并集，不是夹进当前图。
+            CameraPan.ClampIntoEffectiveUnion(driver);
         }
     }
 }

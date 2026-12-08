@@ -124,6 +124,9 @@ namespace RimExodusBorderless
                 if (!SeamlessPolygonGeometry.IsVoidCell(band, worldTile, size, cell)) continue;
                 // 已经是水/别的实体的格不再处理（早期补水 + tick 兜底不会重复触发岸线场重建）。
                 if (grid.TerrainAt(cell) != VoidDef) continue;
+                // 2026-12-08 顶点裁决：这几格归另一张图时由邻图负责画。本图再写水就是双画
+                // （邻图后画在上，会把 owner 的实地形盖成水）。开关关掉时恒 false。
+                if (VertexPatch.IsForeignOwned(worldTile, size, cell)) continue;
                 voidCells++;
 
                 var px = cell.x + 0.5f;
@@ -635,6 +638,8 @@ namespace RimExodusBorderless
             var settings = BorderlessMod.Settings;
             // 设置对象缺失按默认值（开）处理，与 MasterEnabled 的口径一致。
             if (settings != null && !settings.seamGapWater) { Trace("guard: seamGapWater off"); return; }
+            // 2026-12-08：顶点裁决接管缝格后，本老设计整体让位（见 FinalizeInit 处的说明）。
+            if (VertexPatch.Active) { Trace("guard: vertexPatch owns seam cells"); return; }
             if (Current.Game == null || Find.Maps == null || Find.TickManager == null) { Trace("guard: no game"); return; }
 
             var now = Find.TickManager.TicksGame;
@@ -686,6 +691,10 @@ namespace RimExodusBorderless
                 if (!BorderlessSettings.MasterEnabled) return;
                 var settings = BorderlessMod.Settings;
                 if (settings != null && !settings.seamGapWater) return;
+                // 2026-12-08：顶点裁决（vertexPatch）已经让 owner 图把缝格写成**真实地形**，
+                // 老的"按 5×5 海水占比补水"会和它抢同一批格（在非 owner 图上把 owner 的实地形盖成水，
+                // 陆地上留下十字形水斑）。新思路为准 → 本条老设计整体让位。
+                if (VertexPatch.Active) return;
                 SeamGapWater.Normalize(__instance, out _);
             }
             catch (System.Exception ex)

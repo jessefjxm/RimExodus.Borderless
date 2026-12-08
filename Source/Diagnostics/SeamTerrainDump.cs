@@ -159,6 +159,7 @@ namespace RimExodusBorderless
                     var bSame = 0;
                     var bDiff = 0;
                     var waterComparison = 0;
+                    var waterMismatch = 0;
                     var waterCell = new IntVec3(-1, 0, -1);
                     var oceanBoth = 0;
                     var oceanCell = new IntVec3(-1, 0, -1);
@@ -183,6 +184,8 @@ namespace RimExodusBorderless
                             waterComparison++;
                             if (waterCell.x < 0) waterCell = cell;
                         }
+                        // 海岸 diff：两侧"水/陆"分类不一致的格（Phase 2 的直接判据）。
+                        if (a.IsWater != b.IsWater) waterMismatch++;
                         if (IsOcean(a) && IsOcean(b))
                         {
                             oceanBoth++;
@@ -224,6 +227,8 @@ namespace RimExodusBorderless
                       .Append(" terrain=").Append(tCompared).Append('/').Append(tSame).Append('/').Append(tDiff)
                       .Append(" tDiffPct=").Append(tp.ToString("F1"))
                       .Append(" waterSeam=").Append(waterComparison)
+                      .Append(" waterDiff=").Append(waterMismatch)
+                      .Append(" waterDiffPct=").Append((tCompared > 0 ? waterMismatch * 100.0 / tCompared : 0.0).ToString("F1"))
                       .Append(waterCell.x >= 0 ? " at=" + waterCell.x + "," + waterCell.z : "")
                       .Append(" oceanSeam=").Append(oceanBoth)
                       .Append(oceanCell.x >= 0 ? " oceanAt=" + oceanCell.x + "," + oceanCell.z : "")

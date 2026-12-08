@@ -180,6 +180,29 @@ namespace RimExodusBorderless
         /// </summary>
         public bool seamGapWater = true;
 
+        /// <summary>
+        /// 三图交点顶点裁决（2026-12-08，默认开）：三张图共享同一世界顶点，但三条边不会精确交于同一点，
+        /// 顶点附近留下 1–2 格三角形，格中心同时落在三个多边形外 —— 三张图都铺 `RimExodus_Void`，
+        /// 谁都画不出东西。开启后按 tile id 选**唯一 owner**，owner 图把这几格当真实地形（不再铺 void），
+        /// `TryGetOwnerNeighbor` 也认这个 owner。只影响**之后新生成**的地图；旧档继续由补画兜底。
+        /// 与 `RimExodus.WorldRaster` 互斥（raster 用固定 lattice 关掉了 SeamOverride）。
+        /// </summary>
+        public bool vertexPatch = true;
+
+        /// <summary>
+        /// 全球海岸线（2026-12-08，默认开）：`CoastalEdgeFill` 原实现每张图各随机一组 Perlin 种子、
+        /// 按**本地坐标**采样，相邻两图的海岸位移各自独立（±10 格），接缝带抄不回来 → 带边界处断裂。
+        /// 开启后用**世界种子派生**的种子 + **世界坐标**（本地格 + tileOrigin）采样，两图在同一世界
+        /// 位置取到同一噪声值。只影响**之后新生成**的地图。
+        /// </summary>
+        public bool deterministicCoast = true;
+
+        /// <summary>
+        /// 接缝运行时镜像（2026-12-08）：把接缝带里的地形改动按 offset 复制到覆盖同一世界格的其它图，
+        /// 让"从两侧看接缝"是同一幅画面。与 WorldRaster 互斥（它会自己做 `Patch_EditMirror`）。
+        /// </summary>
+        public bool seamLiveMirror = true;
+
         /// <summary>总开关（设置对象缺失的极早期调用按"开"处理，与默认值一致）。</summary>
         internal static bool MasterEnabled => BorderlessMod.Settings == null || BorderlessMod.Settings.endlessWorldEnabled;
 
@@ -208,6 +231,9 @@ namespace RimExodusBorderless
             Scribe_Values.Look(ref neighborSectionBudget, "neighborSectionBudget", true);
             Scribe_Values.Look(ref neighborSectionBudgetPerFrame, "neighborSectionBudgetPerFrame", 6);
             Scribe_Values.Look(ref deterministicWorldGen, "deterministicWorldGen", true);
+            Scribe_Values.Look(ref vertexPatch, "vertexPatch", true);
+            Scribe_Values.Look(ref deterministicCoast, "deterministicCoast", true);
+            Scribe_Values.Look(ref seamLiveMirror, "seamLiveMirror", true);
             autoLoadRing = autoLoadRing < 0 ? 0 : (autoLoadRing > 5 ? 5 : autoLoadRing);
             base.ExposeData();
         }

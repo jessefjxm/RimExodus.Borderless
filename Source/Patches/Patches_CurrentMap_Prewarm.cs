@@ -37,7 +37,10 @@ namespace RimExodusBorderless
             // NullReferenceException（它依赖原生 Update 流程里已就绪的状态），已放弃这条路。
             if (value != null)
             {
-                CameraPan.ClampIntoMap(Find.CameraDriver, value);
+                // 2026-12-08 修 bug30：切图后**不能**把镜头夹进新图的方框 —— 当新图是"空邻图"时，
+                // 那正是用户报的"镜头移动范围被重置成邻居地图 / 镜头飞到很诡异的地方"。
+                // 活动范围的口径始终是**有效地图并集**（用户 2026-12-04 定案），这里走同一个夹取。
+                CameraPan.ClampIntoEffectiveUnion(Find.CameraDriver);
                 // 进图就唤醒新当前图的休眠邻圈（之后由 EnsureRingAwakePeriodic 兜底补唤醒）：
                 // 合成在 tick 之前建，晚一帧就会缺图。
                 VisibleRingGuard.EnsureRingAwake(value);

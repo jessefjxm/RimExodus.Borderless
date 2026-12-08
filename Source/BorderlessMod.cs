@@ -51,7 +51,15 @@ namespace RimExodusBorderless
             Patch_CrossMapMeleeGuard.Install(harmony);
             Patch_SpecialTreesSeamlessGuard.Install(harmony);
             SeamTerrainDump.Install(harmony);
+            SeamVertexDump.Install(harmony);
             DeterministicTerrainPatches.Install(harmony);
+            // 2026-12-08 接缝顶点裁决 + 全球海岸线（Phase 1/2）。两者都只影响之后新生成的地图。
+            VertexPatch.Install(harmony);
+            GlobalCoast.Install(harmony);
+            SeamBuildingFilter.Install(harmony);
+            VoidThingCleanup.Install(harmony);
+            SeamBandFilthMirror.Install(harmony);
+            SeamLiveMirror.Install(harmony);
 
             Log.Message("[RimExodus.Borderless] build=backport-1.1.0");
             Log.Message("[RimExodus.Borderless] loaded. GetPatchedMethods: "

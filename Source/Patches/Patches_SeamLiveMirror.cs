@@ -1,0 +1,289 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using HarmonyLib;
+using RimExodus;
+using RimWorld;
+using Verse;
+
+namespace RimExodusBorderless
+{
+    /// <summary>
+    /// 接缝带**运行时地形镜像**（2026-12-08，接缝全内容一致的第一步）。
+    ///
+    /// 【为什么】`SeamlessSeamOverride` 只在生成期 392 单向照抄 3 圈地形/岩/屋顶。生成之后，
+    /// 玩家在 A 图挖/铺了一格地形，B 图对应格仍是老样子 —— 从两侧看接缝就不是同一幅画面。
+    ///
+    /// 【做什么】Postfix `TerrainGrid.SetTerrain`：把这次改动按 offset 复制到**覆盖同一世界格**的
+    /// 所有已加载无缝邻居。
+    ///   - 只复制到"已经 FinalizeInit 完成"的图（见 `MarkFinalized`）：生成期那一大堆 SetTerrain
+    ///     （389 铺 void、392 混合、CoastalEdgeFill）不走这条，避免和生成器互相覆盖；
+    ///   - 目标格是 `RimExodus_Void` 时不写（那是对方的"多边形外"，写了会破坏 void 语义）；
+    ///   - 递归保护：镜像写入本身会再次触发本补丁，用 `mirroring` 静态标志挡掉；
+    ///   - 与 WorldRaster 互斥（raster 走它自己的 `Patch_EditMirror`）。
+    ///
+    /// 【边界】只做 **terrain** 这一层。屋顶/岩体/物品各自有写入路径（`RoofGrid.SetRoof`、
+    /// 岩石 Spawn/Destroy、物品 haul），要各自挂；物品层还牵扯"跨图双份刷资源"，单独排期。
+    ///
+    /// 门控：总开关 + `vertexPatch` + `seamLiveMirror`（默认开）。
+    /// </summary>
+    internal static class SeamLiveMirror
+    {
+        private const string VoidDefName = "RimExodus_Void";
+
+        private static readonly HashSet<int> finalizedMaps = new HashSet<int>();
+        private static bool? worldRasterActive;
+        private static TerrainDef voidDef;
+        private static int mirrored;
+        private static int failures;
+        private static int roofMirrored;
+        private static int roofFailures;
+
+        private static readonly AccessTools.FieldRef<TerrainGrid, Map> mapOfGrid =
+            AccessTools.FieldRefAccess<TerrainGrid, Map>("map");
+
+        private static readonly List<Map> mapBuffer = new List<Map>();
+        /// <summary>(源图, 目标图) → offset。地形批量改动（铺地板、mod 灌地形）时避免每次都重算几何。</summary>
+        private static readonly Dictionary<long, IntVec3> offsetCache = new Dictionary<long, IntVec3>();
+
+        [ThreadStatic] private static bool mirroring;
+
+        /// <summary>由 `Map.FinalizeInit` 补丁调用：只有完成初始化的图才参与运行时镜像。</summary>
+        internal static void MarkFinalized(Map map)
+        {
+            if (map == null) return;
+            finalizedMaps.Add(map.uniqueID);
+        }
+
+        internal static void Install(Harmony harmony)
+        {
+            try
+            {
+                var target = AccessTools.Method(typeof(TerrainGrid), nameof(TerrainGrid.SetTerrain),
+                    new[] { typeof(IntVec3), typeof(TerrainDef) });
+                if (target == null)
+                {
+                    Log.Warning("[RimExodus.Borderless] seam live mirror not installed: TerrainGrid.SetTerrain not found");
+                    return;
+                }
+                harmony.Patch(target, postfix: new HarmonyMethod(
+                    AccessTools.Method(typeof(SeamLiveMirror), nameof(SetTerrainPostfix))));
+
+                var roofTarget = AccessTools.Method(typeof(RoofGrid), nameof(RoofGrid.SetRoof),
+                    new[] { typeof(IntVec3), typeof(RoofDef) });
+                var roofOk = false;
+                var roofErr = roofTarget == null ? "target-not-found" : string.Empty;
+                if (roofTarget != null)
+                {
+                    try
+                    {
+                        harmony.Patch(roofTarget, postfix: new HarmonyMethod(
+                            AccessTools.Method(typeof(SeamLiveMirror), nameof(SetRoofPostfix))));
+                        roofOk = true;
+                    }
+                    catch (Exception roofEx)
+                    {
+                        roofErr = roofEx.GetType().Name + ":" + roofEx.Message;
+                    }
+                }
+                try
+                {
+                    if (File.Exists(Path.Combine(Path.GetTempPath(), "rex-vertexdump")))
+                        File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror-install.txt"),
+                            "terrain=1 roof=" + (roofOk ? 1 : 0) + " roofTargetFound=" + (roofTarget != null ? 1 : 0)
+                            + " roofErr=" + (roofErr == string.Empty ? "none" : roofErr) + "\n");
+                }
+                catch
+                {
+                }
+                Log.Message("[RimExodus.Borderless] seam live mirror bound (runtime terrain edits mirror across the seam).");
+            }
+            catch (Exception ex)
+            {
+                Log.Warning("[RimExodus.Borderless] seam live mirror bind failed: " + ex.Message);
+            }
+        }
+
+        private static bool WorldRasterActive
+        {
+            get
+            {
+                if (worldRasterActive.HasValue) return worldRasterActive.Value;
+                var active = false;
+                try { active = ModLister.GetActiveModWithIdentifier("RimExodus.WorldRaster", true) != null; }
+                catch { }
+                worldRasterActive = active;
+                return active;
+            }
+        }
+
+        private static bool Active
+        {
+            get
+            {
+                if (!BorderlessSettings.MasterEnabled) return false;
+                var settings = BorderlessMod.Settings;
+                if (settings != null && !settings.vertexPatch) return false;
+                if (settings != null && !settings.seamLiveMirror) return false;
+                return !WorldRasterActive;
+            }
+        }
+
+        private static void SetTerrainPostfix(TerrainGrid __instance, IntVec3 c, TerrainDef newTerr)
+        {
+            if (mirroring) return;
+            if (!Active) return;
+            if (__instance == null || newTerr == null) return;
+
+            Map map;
+            try { map = mapOfGrid(__instance); }
+            catch { return; }
+            if (map == null || map.Disposed || map.IsPocketMap || !map.Tile.Valid) return;
+            if (!finalizedMaps.Contains(map.uniqueID)) return;   // 生成期不动手
+            if (voidDef == null) voidDef = DefDatabase<TerrainDef>.GetNamedSilentFail(VoidDefName);
+            if (voidDef != null && newTerr == voidDef) return;   // void 是"多边形外"的标记，不跨图复制
+
+            mirroring = true;
+            try
+            {
+                mapBuffer.Clear();
+                var maps = Find.Maps;
+                for (var i = 0; i < maps.Count; i++)
+                {
+                    var other = maps[i];
+                    if (other == null || other.Disposed || other == map || other.IsPocketMap) continue;
+                    if (!other.Tile.Valid || other.Tile.Layer != map.Tile.Layer) continue;
+                    if (!finalizedMaps.Contains(other.uniqueID)) continue;
+                    if (other.Size.x != map.Size.x) continue;
+                    var key = ((long)map.uniqueID << 32) | (uint)other.uniqueID;
+                    if (!offsetCache.TryGetValue(key, out var offset))
+                    {
+                        if (!VertexPatch.TryComputeOffset(map.Tile, map.Size.x, other.Tile, other.Size.x, out offset))
+                        {
+                            offsetCache[key] = new IntVec3(int.MinValue, 0, 0); // 缓存"不相邻"
+                            continue;
+                        }
+                        offsetCache[key] = offset;
+                    }
+                    if (offset.x == int.MinValue) continue;
+                    var local = new IntVec3(c.x - offset.x, 0, c.z - offset.z);
+                    if (!local.InBounds(other)) continue;
+                    var current = other.terrainGrid.TerrainAt(local);
+                    if (current == newTerr) continue;
+                    if (voidDef != null && current == voidDef) continue;   // 对方那格是 void：保护
+                    try
+                    {
+                        other.terrainGrid.SetTerrain(local, newTerr);
+                        mirrored++;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (failures++ < 3)
+                            Log.Warning("[RimExodus.Borderless] seam live mirror write failed: " + ex.Message);
+                    }
+                }
+                if (mirrored > 0 && (mirrored % 64) < 8) Report(map, c, newTerr);
+            }
+            finally
+            {
+                mirroring = false;
+            }
+        }
+
+        private static readonly AccessTools.FieldRef<RoofGrid, Map> mapOfRoofGrid =
+            AccessTools.FieldRefAccess<RoofGrid, Map>("map");
+
+        /// <summary>屋顶同款镜像（玩家盖/拆屋顶时两侧一致）。</summary>
+        private static int roofCalls;
+
+        private static void SetRoofPostfix(RoofGrid __instance, IntVec3 c, RoofDef def)
+        {
+            if (roofCalls < 5)
+            {
+                roofCalls++;
+                try
+                {
+                    File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror.txt"),
+                        "roofCalled cell=" + c.x + "," + c.z + " def=" + (def?.defName ?? "null")
+                        + " mirroring=" + (mirroring ? 1 : 0) + " active=" + (Active ? 1 : 0) + "\n");
+                }
+                catch { }
+            }
+            if (mirroring) return;
+            if (!Active) return;
+            if (__instance == null) return;
+            Map map;
+            try { map = mapOfRoofGrid(__instance); }
+            catch { return; }
+            if (map == null || map.Disposed || map.IsPocketMap || !map.Tile.Valid) return;
+            if (!finalizedMaps.Contains(map.uniqueID)) return;
+            if (voidDef == null) voidDef = DefDatabase<TerrainDef>.GetNamedSilentFail(VoidDefName);
+
+            mirroring = true;
+            try
+            {
+                var maps = Find.Maps;
+                for (var i = 0; i < maps.Count; i++)
+                {
+                    var other = maps[i];
+                    if (other == null || other.Disposed || other == map || other.IsPocketMap) continue;
+                    if (!other.Tile.Valid || other.Tile.Layer != map.Tile.Layer) continue;
+                    if (!finalizedMaps.Contains(other.uniqueID)) continue;
+                    if (other.Size.x != map.Size.x) continue;
+                    var key = ((long)map.uniqueID << 32) | (uint)other.uniqueID;
+                    if (!offsetCache.TryGetValue(key, out var offset))
+                    {
+                        if (!VertexPatch.TryComputeOffset(map.Tile, map.Size.x, other.Tile, other.Size.x, out offset))
+                        {
+                            offsetCache[key] = new IntVec3(int.MinValue, 0, 0);
+                            continue;
+                        }
+                        offsetCache[key] = offset;
+                    }
+                    if (offset.x == int.MinValue) continue;
+                    var local = new IntVec3(c.x - offset.x, 0, c.z - offset.z);
+                    if (!local.InBounds(other)) continue;
+                    if (voidDef != null && other.terrainGrid.TerrainAt(local) == voidDef) continue;
+                    if (other.roofGrid.RoofAt(local) == def) continue;
+                    try
+                    {
+                        other.roofGrid.SetRoof(local, def);
+                        roofMirrored++;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (roofFailures++ < 5)
+                        {
+                            try
+                            {
+                                File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror.txt"),
+                                    "roofWriteFailed map=" + other.uniqueID + " cell=" + local.x + "," + local.z
+                                    + " err=" + ex.GetType().Name + ":" + ex.Message + "\n");
+                            }
+                            catch { }
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                mirroring = false;
+            }
+        }
+
+        /// <summary>dev 探针（`%TEMP%\rex-vertexdump` 门控）。</summary>
+        private static void Report(Map map, IntVec3 cell, TerrainDef def)
+        {
+            try
+            {
+                if (!File.Exists(Path.Combine(Path.GetTempPath(), "rex-vertexdump"))) return;
+                File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror.txt"),
+                    "map=" + map.uniqueID + " cell=" + cell.x + "," + cell.z + " def=" + def.defName
+                    + " totalMirrored=" + mirrored + "\n");
+            }
+            catch
+            {
+            }
+        }
+    }
+}

@@ -70,6 +70,30 @@ namespace RimExodusBorderless
         }
 
         /// <summary>作废 `CameraDriver.CurrentViewRect` 的每帧缓存（移动相机后必须调用）。</summary>
+        /// <summary>
+        /// 把镜头中心夹进**有效地图并集**（2026-12-08，修 bug30）。
+        ///
+        /// 这是切图后唯一正确的落位口径：范围永远只按有效图算，当前图若是空邻图也**不**扩大/替换范围
+        /// （用户 2026-12-04 定案）。与 <see cref="ClampIntoMap"/> 的区别：后者夹进**当前图方框**，
+        /// 当前图是空邻图时就会把镜头从原来的有效图范围拽进邻居方形 —— 用户报的
+        /// 「镜头飞到很诡异的地方」「移动范围被重置成邻居地图」两个症状就是它造成的。
+        /// </summary>
+        internal static void ClampIntoEffectiveUnion(CameraDriver driver)
+        {
+            if (driver == null || !Ready) return;
+            try
+            {
+                var pos = RootPosition(driver);
+                if (!CameraRange.TryClampIntoUnion(pos, out var clamped)) return;
+                if ((clamped - pos).sqrMagnitude < 0.0001f) return;
+                driver.SetRootPosAndSize(new Vector3(clamped.x, 0f, clamped.z), driver.RootSize);
+                ApplyToTransform(driver);
+                InvalidateViewRect();
+            }
+            catch { }
+        }
+
+        /// <summary>作废 `CameraDriver.CurrentViewRect` 的每帧缓存（移动相机后必须调用）。</summary>
         /// <summary>把镜头中心夹进指定地图的 [2, size-2] 方框（切图后确保新图第一帧渲染器有内容）。</summary>
         internal static void ClampIntoMap(CameraDriver driver, Map map)
         {

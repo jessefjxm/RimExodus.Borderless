@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using HarmonyLib;
+using RimExodus;
 using UnityEngine;
 using Verse;
 
@@ -25,6 +26,9 @@ namespace RimExodusBorderless
         private static float targetX = float.NaN;
         private static float targetZ;
         private static float targetSize;
+        private static float worldX = float.NaN;
+        private static float worldZ;
+        private static float worldSize;
         private static int lastCheckFrame = -9999;
 
         private static void Postfix(CameraDriver __instance)
@@ -37,6 +41,17 @@ namespace RimExodusBorderless
                     ReadConfig();
                 }
 
+                if (!float.IsNaN(worldX))
+                {
+                    var map = Find.CurrentMap;
+                    if (map != null && !map.Disposed)
+                    {
+                        var origin = map.Parent is MapParent_SeamlessTile tp ? tp.tileOrigin : Vector2.zero;
+                        targetX = worldX - origin.x;
+                        targetZ = worldZ - origin.y;
+                        targetSize = Mathf.Max(1f, worldSize);
+                    }
+                }
                 if (float.IsNaN(targetX)) return;
                 var root = rootPosRef(__instance);
                 if (Math.Abs(root.x - targetX) < 0.01f && Math.Abs(root.z - targetZ) < 0.01f
@@ -58,9 +73,26 @@ namespace RimExodusBorderless
                 var path = Path.Combine(Path.GetTempPath(), "rex-harness.txt");
                 targetX = float.NaN;
                 if (!File.Exists(path)) return;
+                worldX = float.NaN;
                 foreach (var line in File.ReadAllLines(path))
                 {
                     var text = line.Trim();
+                    // `worldCam=x,z,size`：世界坐标系钉住（跨图切焦点时同一机位不变），
+                    // 用于 A/B "从两侧看同一块接缝" —— 2026-12-08 bug35。
+                    if (text.StartsWith("worldCam=", StringComparison.Ordinal))
+                    {
+                        var wp = text.Substring(9).Split(',');
+                        if (wp.Length >= 3
+                            && float.TryParse(wp[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var wx)
+                            && float.TryParse(wp[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var wz)
+                            && float.TryParse(wp[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var ws))
+                        {
+                            worldX = wx;
+                            worldZ = wz;
+                            worldSize = Math.Max(1f, ws);
+                        }
+                        continue;
+                    }
                     if (string.IsNullOrEmpty(text) || !text.StartsWith("cam=")) continue;
                     var parts = text.Substring(4).Split(',');
                     if (parts.Length < 3) continue;
