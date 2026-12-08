@@ -68,6 +68,36 @@ namespace RimExodusBorderless
             }
         }
 
+        private static readonly Dictionary<int, List<Vector2>> polyCache = new Dictionary<int, List<Vector2>>();
+        private static readonly Dictionary<int, bool> polyFail = new Dictionary<int, bool>();
+
+        private static List<Vector2> PolygonOf(Map map)
+        {
+            if (polyCache.TryGetValue(map.uniqueID, out var cached)) return cached;
+            if (polyFail.ContainsKey(map.uniqueID)) return null;
+            try
+            {
+                if (!map.Tile.Valid) { polyFail[map.uniqueID] = true; return null; }
+                var poly = SeamlessPolygonGeometry.BuildPolygonVertices(map.Tile.tileId, map.Size.x);
+                if (poly == null || poly.Count < 3) { polyFail[map.uniqueID] = true; return null; }
+                polyCache[map.uniqueID] = poly;
+                return poly;
+            }
+            catch
+            {
+                polyFail[map.uniqueID] = true;
+                return null;
+            }
+        }
+
+        private static int InPoly(Map map, IntVec3 cell)
+        {
+            var poly = PolygonOf(map);
+            if (poly == null) return -1;
+            try { return SeamlessPolygonGeometry.ContainsPoint(poly, map.Size.x, cell) ? 1 : 0; }
+            catch { return -1; }
+        }
+
         private static void Postfix()
         {
             if (Time.frameCount - lastFrame < 300) return;
@@ -176,6 +206,7 @@ namespace RimExodusBorderless
                               .Append('(').Append(local.x).Append(',').Append(local.z).Append(")=")
                               .Append(t?.defName ?? "null")
                               .Append(ed != null ? "/" + ed.def.defName : "/-")
+                              .Append(" poly=").Append(InPoly(mm, local))
                               .Append(" roof=").Append(mm.roofGrid.RoofAt(local)?.defName ?? "none")
                               .Append(" things=").Append(mm.thingGrid.ThingsListAt(local)?.Count ?? 0);
                         }
@@ -211,6 +242,7 @@ namespace RimExodusBorderless
             ScanRockAsymmetry(sb);
             ScanSeamRocks(sb);
             ScanDuplicateItems(sb);
+            ScanRouteCandidates(sb);
 
             // 自检：本包算的 offset 必须与 RE 邻居表登记的 offset 完全一致，否则接缝几何整体错位。
             for (var i = 0; i < neighbors.Count; i++)
@@ -359,6 +391,63 @@ namespace RimExodusBorderless
         /// dev：找出"接缝上存在自然岩、且被 ≥2 张图覆盖"的世界格，输出坐标与各图的本地格/def。
         /// 门控 `%TEMP%\rex-rockfind`。用于验证岩体销毁镜像（阶段 B）。
         /// </summary>
+        /// <summary>
+        /// dev（`%TEMP%\rex-routeprobe` 门控）：找"两张图多边形都包含该格、且当前图这一格没有实体"的格，
+        /// 用来验证点击路由的"路由到邻图（有实体）"分支。
+        /// 输出 `routeCand a=.. b=.. cell=x,z local=x,z polyA=1 polyB=1 thingsA=.. thingsB=..`。
+        /// </summary>
+        private static void ScanRouteCandidates(System.Text.StringBuilder sb)
+        {
+            try
+            {
+                if (!File.Exists(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rex-routeprobe"))) return;
+                var maps = Find.Maps;
+                var found = 0;
+                for (var i = 0; i < maps.Count && found < 4; i++)
+                {
+                    var a = maps[i];
+                    if (a == null || a.Disposed || a.IsPocketMap || !a.Tile.Valid) continue;
+                    var polyA = PolygonOf(a);
+                    if (polyA == null) continue;
+                    for (var j = 0; j < maps.Count && found < 4; j++)
+                    {
+                        var b = maps[j];
+                        if (b == null || b.Disposed || b.IsPocketMap || b == a || !b.Tile.Valid) continue;
+                        if (b.Size.x != a.Size.x) continue;
+                        if (!VertexPatch.TryComputeOffset(a.Tile, a.Size.x, b.Tile, b.Size.x, out var offset)) continue;
+                        var polyB = PolygonOf(b);
+                        if (polyB == null) continue;
+                        for (var x = 30; x < a.Size.x - 30 && found < 4; x += 7)
+                        for (var z = 30; z < a.Size.z - 30 && found < 4; z += 7)
+                        {
+                            var cell = new IntVec3(x, 0, z);
+                            if (!SeamlessPolygonGeometry.ContainsPoint(polyA, a.Size.x, cell)) continue;
+                            var local = new IntVec3(x - offset.x, 0, z - offset.z);
+                            if (!local.InBounds(b)) continue;
+                            if (!SeamlessPolygonGeometry.ContainsPoint(polyB, b.Size.x, local)) continue;
+                            var ta = a.terrainGrid.TerrainAt(cell);
+                            var tb = b.terrainGrid.TerrainAt(local);
+                            if (ta == null || ta.defName == "RimExodus_Void") continue;
+                            if (tb == null || tb.defName == "RimExodus_Void") continue;
+                            if (a.thingGrid.ThingsListAt(cell)?.Count > 0) continue;
+                            sb.Append("routeCand a=").Append(a.uniqueID).Append(" b=").Append(b.uniqueID)
+                              .Append(" cell=").Append(x).Append(',').Append(z)
+                              .Append(" local=").Append(local.x).Append(',').Append(local.z)
+                              .Append(" thingsA=").Append(a.thingGrid.ThingsListAt(cell)?.Count ?? 0)
+                              .Append(" thingsB=").Append(b.thingGrid.ThingsListAt(local)?.Count ?? 0)
+                              .Append('\n');
+                            found++;
+                        }
+                    }
+                }
+                if (found == 0) sb.Append("routeCand none\n");
+            }
+            catch (Exception ex)
+            {
+                sb.Append("routeCand failed: ").Append(ex.Message).Append('\n');
+            }
+        }
+
         private static void ScanSeamRocks(System.Text.StringBuilder sb)
         {
             try
