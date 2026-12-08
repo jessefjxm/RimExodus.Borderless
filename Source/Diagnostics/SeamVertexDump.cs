@@ -173,7 +173,8 @@ namespace RimExodusBorderless
                               .Append('(').Append(local.x).Append(',').Append(local.z).Append(")=")
                               .Append(t?.defName ?? "null")
                               .Append(ed != null ? "/" + ed.def.defName : "/-")
-                              .Append(" roof=").Append(mm.roofGrid.RoofAt(local)?.defName ?? "none");
+                              .Append(" roof=").Append(mm.roofGrid.RoofAt(local)?.defName ?? "none")
+                              .Append(" things=").Append(mm.thingGrid.ThingsListAt(local)?.Count ?? 0);
                         }
                     }
                 }

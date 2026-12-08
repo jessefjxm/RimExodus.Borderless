@@ -55,6 +55,16 @@ namespace RimExodusBorderless
                     if (roofName == "-" || roof != null) map.roofGrid.SetRoof(cell, roof);
                 }
                 // 第 5 段可选：`1` 表示顺手销毁该格 edifice（验证岩体镜像）
+                if (parts.Length >= 6 && !string.IsNullOrEmpty(parts[5].Trim()))
+                {
+                    var thingDef = DefDatabase<ThingDef>.GetNamedSilentFail(parts[5].Trim());
+                    if (thingDef != null)
+                    {
+                        var t = ThingMaker.MakeThing(thingDef);
+                        GenSpawn.Spawn(t, cell, map);
+                        Report(map, cell, before, def, thingDef.defName);
+                    }
+                }
                 if (parts.Length >= 5 && parts[4].Trim() == "1")
                 {
                     var edifice = cell.GetEdifice(map);
@@ -67,13 +77,14 @@ namespace RimExodusBorderless
             }
         }
 
-        private static void Report(Map map, IntVec3 cell, TerrainDef before, TerrainDef after)
+        private static void Report(Map map, IntVec3 cell, TerrainDef before, TerrainDef after, string extra = null)
         {
             try
             {
                 File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-terrain-write.log"),
                     "map=" + map.uniqueID + " cell=" + cell.x + "," + cell.z
-                    + " before=" + (before?.defName ?? "null") + " after=" + after.defName + "\n");
+                    + " before=" + (before?.defName ?? "null") + " after=" + after.defName
+                    + (extra == null ? string.Empty : " spawned=" + extra) + "\n");
             }
             catch
             {

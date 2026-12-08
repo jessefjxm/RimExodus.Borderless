@@ -40,6 +40,8 @@ namespace RimExodusBorderless
         private static int roofFailures;
         private static int rockMirrored;
         private static string destroyErrs = string.Empty;
+        private static string spawnErr = string.Empty;
+        private static int thingsMirrored;
 
         private static readonly AccessTools.FieldRef<TerrainGrid, Map> mapOfGrid =
             AccessTools.FieldRefAccess<TerrainGrid, Map>("map");
@@ -73,6 +75,23 @@ namespace RimExodusBorderless
 
                 var roofTarget = AccessTools.Method(typeof(RoofGrid), nameof(RoofGrid.SetRoof),
                     new[] { typeof(IntVec3), typeof(RoofDef) });
+                var spawnTarget = AccessTools.Method(typeof(Thing), nameof(Thing.SpawnSetup),
+                    new[] { typeof(Map), typeof(bool) });
+                var spawnOk = false;
+                if (spawnTarget != null)
+                {
+                    try
+                    {
+                        harmony.Patch(spawnTarget, postfix: new HarmonyMethod(
+                            AccessTools.Method(typeof(SeamLiveMirror), nameof(SpawnSetupPostfix))));
+                        spawnOk = true;
+                    }
+                    catch (Exception spawnEx)
+                    {
+                        spawnErr = spawnEx.GetType().Name + ":" + spawnEx.Message;
+                    }
+                }
+
                 var destroyTarget = AccessTools.Method(typeof(Thing), nameof(Thing.Destroy),
                     new[] { typeof(DestroyMode) });
                 var destroyOk = false;
@@ -114,7 +133,9 @@ namespace RimExodusBorderless
                             "terrain=1 roof=" + (roofOk ? 1 : 0) + " roofTargetFound=" + (roofTarget != null ? 1 : 0)
                             + " roofErr=" + (roofErr == string.Empty ? "none" : roofErr)
                             + " destroy=" + (destroyOk ? 1 : 0)
-                            + " destroyErr=" + (destroyErrs == string.Empty ? "none" : destroyErrs) + "\n");
+                            + " destroyErr=" + (destroyErrs == string.Empty ? "none" : destroyErrs)
+                            + " spawn=" + (spawnOk ? 1 : 0)
+                            + " spawnErr=" + (spawnErr == string.Empty ? "none" : spawnErr) + "\n");
                 }
                 catch
                 {
@@ -295,6 +316,117 @@ namespace RimExodusBorderless
         }
 
         /// <summary>
+        /// 哪些实体参与"接缝内容镜像"。只做**看得见的地图内容**：
+        /// 污物、掉落物/物品、非岩体的建筑。Pawn 不做（跨图移动由 RE transfer 负责）。
+        /// </summary>
+        private static bool IsMirroredThing(Thing t)
+        {
+            if (t == null || t.Destroyed) return false;
+            if (t is Pawn) return false;
+            var def = t.def;
+            if (def == null) return false;
+            if (t is Filth) return true;
+            if (def.category == ThingCategory.Item) return true;
+            if (def.building != null && !def.building.isNaturalRock && !def.mineable) return true;
+            return false;
+        }
+
+        /// <summary>遍历覆盖同一世界格的其它图，返回映射后的本地格。</summary>
+        private static IEnumerable<Map> CoveringMaps(Map map, out List<IntVec3> locals)
+        {
+            var result = new List<Map>();
+            locals = new List<IntVec3>();
+            return result;
+        }
+
+        /// <summary>
+        /// 阶段 C：实体生成镜像。A 图上刷出来的物品/建筑，覆盖同一世界格的 B/C 图也补一份同 def 同材料。
+        /// 幂等：同格已有同 def+同 stuff 的实体就跳过（重复读档不会越堆越多）。
+        /// **注意**：这会产生"跨图双份"，因此可搬运物品在 B 图也能被搬 —— 等于刷资源（已在文档里
+        /// 记为已知副作用，后续用"owner 唯一 + 影子只读"解决）。
+        /// </summary>
+        private static void SpawnSetupPostfix(Thing __instance, Map map, bool respawningAfterLoad)
+        {
+            if (mirroring) return;
+            if (!Active) return;
+            if (__instance == null) return;
+            if (!IsMirroredThing(__instance)) return;
+            if (map == null || map.Disposed || map.IsPocketMap || !map.Tile.Valid) return;
+            if (!finalizedMaps.Contains(map.uniqueID)) return;
+            var cell = __instance.PositionHeld;
+            if (!cell.InBounds(map)) return;
+
+            mirroring = true;
+            try
+            {
+                var maps = Find.Maps;
+                for (var i = 0; i < maps.Count; i++)
+                {
+                    var other = maps[i];
+                    if (other == null || other.Disposed || other == map || other.IsPocketMap) continue;
+                    if (!other.Tile.Valid || other.Tile.Layer != map.Tile.Layer) continue;
+                    if (!finalizedMaps.Contains(other.uniqueID)) continue;
+                    if (other.Size.x != map.Size.x) continue;
+                    var key = ((long)map.uniqueID << 32) | (uint)other.uniqueID;
+                    if (!offsetCache.TryGetValue(key, out var offset))
+                    {
+                        if (!VertexPatch.TryComputeOffset(map.Tile, map.Size.x, other.Tile, other.Size.x, out offset))
+                        {
+                            offsetCache[key] = new IntVec3(int.MinValue, 0, 0);
+                            continue;
+                        }
+                        offsetCache[key] = offset;
+                    }
+                    if (offset.x == int.MinValue) continue;
+                    var local = new IntVec3(cell.x - offset.x, 0, cell.z - offset.z);
+                    if (!local.InBounds(other)) continue;
+                    if (voidDef != null && other.terrainGrid.TerrainAt(local) == voidDef) continue;
+                    if (HasSameThing(other, local, __instance)) continue;
+                    try
+                    {
+                        Thing copy;
+                        if (__instance.def.MadeFromStuff && __instance.Stuff != null)
+                            copy = ThingMaker.MakeThing(__instance.def, __instance.Stuff);
+                        else
+                            copy = ThingMaker.MakeThing(__instance.def);
+                        GenSpawn.Spawn(copy, local, other);
+                        thingsMirrored++;
+                    }
+                    catch { }
+                }
+                if (thingsMirrored > 0 && (thingsMirrored % 32) < 4)
+                {
+                    try
+                    {
+                        File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror.txt"),
+                            "thingMirrored def=" + __instance.def.defName + " cell=" + cell.x + "," + cell.z
+                            + " total=" + thingsMirrored + "\n");
+                    }
+                    catch { }
+                }
+            }
+            finally
+            {
+                mirroring = false;
+            }
+        }
+
+        private static bool HasSameThing(Map map, IntVec3 cell, Thing like)
+        {
+            var list = map.thingGrid.ThingsListAt(cell);
+            if (list == null) return false;
+            for (var i = 0; i < list.Count; i++)
+            {
+                var t = list[i];
+                if (t == null || t.Destroyed) continue;
+                if (t.def != like.def) continue;
+                if (like.def.MadeFromStuff && t.Stuff != like.Stuff) continue;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
         /// 阶段 B：岩体/建筑的运行时镜像。玩家在 A 图挖掉一块自然岩，覆盖同一世界格的 B/C 图
         /// 也必须没有那块岩 —— 否则两侧观感分叉（而且 B 图上那块"幽灵岩"还能被挖一次）。
         /// 只处理 `isNaturalRock` 的 Building：玩家建筑走的是另一条路径（还没做）。
@@ -305,9 +437,10 @@ namespace RimExodusBorderless
             if (!Active) return;
             if (__instance == null) return;
             var def = __instance.def;
-            if (def == null || def.building == null) return;
-            // 自然岩 + 可开采矿脉：两者都是"地图内容"，A 挖掉 B 也必须没有。
-            if (!def.building.isNaturalRock && !def.mineable) return;
+            if (def == null) return;
+            // 岩体/矿脉 + 物品/污物/建筑：凡是参与镜像的实体，A 删掉 B 也必须没有。
+            var rockLike = def.building != null && (def.building.isNaturalRock || def.mineable);
+            if (!rockLike && !IsMirroredThing(__instance)) return;
 
             Map map;
             IntVec3 cell;
@@ -346,8 +479,10 @@ namespace RimExodusBorderless
                     var local = new IntVec3(cell.x - offset.x, 0, cell.z - offset.z);
                     if (!local.InBounds(other)) continue;
                     var edifice = local.GetEdifice(other);
-                    if (edifice == null || edifice.def == null || edifice.def.building == null) continue;
-                    if (!edifice.def.building.isNaturalRock && !edifice.def.mineable) continue;
+                    if (edifice == null || edifice.def == null) continue;
+                    var edificeRockLike = edifice.def.building != null
+                                          && (edifice.def.building.isNaturalRock || edifice.def.mineable);
+                    if (!edificeRockLike && !IsMirroredThing(edifice)) continue;
                     try
                     {
                         edifice.Destroy(DestroyMode.Vanish);
