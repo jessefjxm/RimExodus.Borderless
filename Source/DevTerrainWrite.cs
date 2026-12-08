@@ -54,6 +54,12 @@ namespace RimExodusBorderless
                     var roof = roofName == "-" ? null : DefDatabase<RoofDef>.GetNamedSilentFail(roofName);
                     if (roofName == "-" || roof != null) map.roofGrid.SetRoof(cell, roof);
                 }
+                // 第 5 段可选：`1` 表示顺手销毁该格 edifice（验证岩体镜像）
+                if (parts.Length >= 5 && parts[4].Trim() == "1")
+                {
+                    var edifice = cell.GetEdifice(map);
+                    if (edifice != null) edifice.Destroy(DestroyMode.Vanish);
+                }
                 Report(map, cell, before, def);
             }
             catch

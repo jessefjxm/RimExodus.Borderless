@@ -205,6 +205,7 @@ namespace RimExodusBorderless
 
             DumpAllMapOffsets(sb);
             ScanRockAsymmetry(sb);
+            ScanSeamRocks(sb);
 
             // 自检：本包算的 offset 必须与 RE 邻居表登记的 offset 完全一致，否则接缝几何整体错位。
             for (var i = 0; i < neighbors.Count; i++)
@@ -256,6 +257,58 @@ namespace RimExodusBorderless
         /// 门控：`%TEMP%\rex-rockdiff` 存在才跑（很重，只在调 bug35 时开）。
         /// 输出每对一行 + 样例格，形如 `rockDiff a=0 b=1 both=.. onlyA=.. onlyB=.. sample=..`。
         /// </summary>
+        /// <summary>
+        /// dev：找出"接缝上存在自然岩、且被 ≥2 张图覆盖"的世界格，输出坐标与各图的本地格/def。
+        /// 门控 `%TEMP%\rex-rockfind`。用于验证岩体销毁镜像（阶段 B）。
+        /// </summary>
+        private static void ScanSeamRocks(System.Text.StringBuilder sb)
+        {
+            try
+            {
+                if (!File.Exists(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rex-rockfind"))) return;
+                var maps = Find.Maps;
+                var found = 0;
+                for (var i = 0; i < maps.Count && found < 6; i++)
+                {
+                    var a = maps[i];
+                    if (a == null || a.Disposed || a.IsPocketMap || !a.Tile.Valid) continue;
+                    for (var j = 0; j < maps.Count && found < 6; j++)
+                    {
+                        var b = maps[j];
+                        if (b == null || b.Disposed || b.IsPocketMap || !b.Tile.Valid || b == a) continue;
+                        if (b.uniqueID <= a.uniqueID) continue;
+                        if (b.Size.x != a.Size.x) continue;
+                        if (!VertexPatch.TryComputeOffset(a.Tile, a.Size.x, b.Tile, b.Size.x, out var offset)) continue;
+                        var things = a.listerThings.AllThings;
+                        if (things == null) continue;
+                        for (var k = 0; k < things.Count && found < 6; k++)
+                        {
+                            var t = things[k];
+                            if (t == null || t.Destroyed || !t.Spawned) continue;
+                            var d = t.def;
+                            if (d == null || d.building == null || !d.building.isNaturalRock) continue;
+                            var c = t.PositionHeld;
+                            if (!c.InBounds(a)) continue;
+                            var local = new IntVec3(c.x - offset.x, 0, c.z - offset.z);
+                            if (!local.InBounds(b)) continue;
+                            var eb = local.GetEdifice(b);
+                            if (eb == null || eb.def?.building == null || !eb.def.building.isNaturalRock) continue;
+                            sb.Append("seamRock a=").Append(a.uniqueID).Append('@').Append(c.x).Append(',').Append(c.z)
+                              .Append('=').Append(d.defName)
+                              .Append(" b=").Append(b.uniqueID).Append('@').Append(local.x).Append(',').Append(local.z)
+                              .Append('=').Append(eb.def.defName).Append('\n');
+                            found++;
+                        }
+                    }
+                }
+                if (found == 0) sb.Append("seamRock none\n");
+            }
+            catch (Exception ex)
+            {
+                sb.Append("seamRock failed: ").Append(ex.Message).Append('\n');
+            }
+        }
+
         private static void ScanRockAsymmetry(System.Text.StringBuilder sb)
         {
             try
