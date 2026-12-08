@@ -44,6 +44,32 @@ namespace RimExodusBorderless
         /// <summary>焦点是玩家点击切进无效图的：在镜头中心离开那张图的多边形之前，规则 2.1 不生效。</summary>
         private static bool manualFocus;
 
+        /// <summary>
+        /// 点击落点锚：无效图里的实体可能在多边形外（三图顶点缝 / 接缝带），此时只看多边形会
+        /// 在点中的当帧就把焦点弹回去，画面表现为“镜头乱飞”。中心还在锚点附近时保持压制。
+        /// </summary>
+        private static Vector3 manualFocusAnchor;
+        private static Map manualFocusAnchorMap;
+
+        /// <summary>锚点容差（格）：点中缝上的东西后允许在原地附近观察，移动超过这个距离才放行。</summary>
+        private const float ManualFocusSlack = 8f;
+
+        /// <summary>设置 manualFocus；为 true 时把当前镜头位置记为“玩家正在观察”的锚点。</summary>
+        internal static void SetManualFocus(bool value)
+        {
+            manualFocus = value;
+            if (!value)
+            {
+                manualFocusAnchorMap = null;
+                return;
+            }
+            manualFocusAnchorMap = Find.CurrentMap;
+            var driver = Find.CameraDriver;
+            manualFocusAnchor = driver != null && CameraPan.Ready
+                ? CameraPan.RootPosition(driver)
+                : Vector3.zero;
+        }
+
         /// <summary>当前地图自己的六边形是否包含这个浮点位置（多边形进程级缓存，帧内 6 邻查询很轻）。</summary>
         private static bool CurrentMapPolygonContains(Map map, float x, float z)
         {
@@ -74,11 +100,11 @@ namespace RimExodusBorderless
             {
                 var switchedByUs = Time.frameCount < suppressUntilFrame;
                 lastSeenMapId = current.uniqueID;
-                manualFocus = !switchedByUs && !effectiveNow;
+                SetManualFocus(!switchedByUs && !effectiveNow);
             }
             else if (effectiveNow)
             {
-                manualFocus = false;
+                SetManualFocus(false);
             }
 
             if (manualFocus)
@@ -93,7 +119,12 @@ namespace RimExodusBorderless
                 // 注意不能改成"进入有效图多边形就放行"：规则 2 把镜头夹在上一张有效图的
                 // 范围里，中心通常一直在有效图多边形内，那样点击无效图会立刻被弹回去。
                 if (CurrentMapPolygonContains(current, p.x, p.z)) return;
-                manualFocus = false; // 中心离开无效图多边形 ⇒ 放行规则 2.1
+                // 点中的实体可能本身就在多边形外（顶点缝/接缝带）：只要中心还在点中位置附近，
+                // 仍视为“玩家正在观察它”，不要同帧弹回（2026-12-08 bug34）。
+                if (manualFocusAnchorMap == current
+                    && (p - manualFocusAnchor).sqrMagnitude <= ManualFocusSlack * ManualFocusSlack)
+                    return;
+                SetManualFocus(false); // 离开无效图多边形，且已离开点中位置 ⇒ 放行规则 2.1
             }
 
             // 目标侧仍只认有效地图（TryFindValidMapAt 内部过滤），无效图永远不会被自动切进去。

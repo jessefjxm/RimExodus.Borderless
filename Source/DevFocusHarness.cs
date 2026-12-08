@@ -330,10 +330,10 @@ namespace RimExodusBorderless
             ResetFocus(testNeighbor);
             Current.Game.CurrentMap = testNeighbor;
             // 真实点击路径里 CurrentMap 是"别人切走的"：CameraFocusFollow 会把 manualFocus 置 true。
-            // 这里直接设置（测试台自己切图，不能让 Tick 把它误判成自动切换）。
-            SetManualFocus(true);
+            // 这里先落镜头，再设置（锚点记录的是点击后的镜头位置）。
             var p = NeighborCenter(testNeighbor);
             SetCamera(p);
+            SetManualFocus(true);
             stage = Stage.HoldObserve;
             ScheduleObserve(4);
         }
@@ -375,9 +375,9 @@ namespace RimExodusBorderless
 
             SuppressFallback(testNeighbor);
             ResetFocus(testNeighbor);
-            SetManualFocus(true);
-            // 镜头放在无效图内、两图重叠区里；CameraRange 会把它夹到有效图并集（规则 2）。
+            // 先落镜头，再设置锚点；CameraRange 会把它夹到有效图并集（规则 2）。
             SetCamera(panPath[0]);
+            SetManualFocus(true);
             stage = Stage.PanObserve;
             ScheduleObserve(3);
 
@@ -621,6 +621,16 @@ namespace RimExodusBorderless
                 {
                 }
             }
+            // 顶点裁决/接缝带：多边形都不包含时，运行时归属由 VertexPatch/TryGetOwnerNeighbor 决定。
+            try
+            {
+                if (SeamlessTileRegistry.TryGetOwnerNeighbor(home, homeCell, out var owner, out _)
+                    && owner != null && !owner.Disposed)
+                    return owner;
+            }
+            catch
+            {
+            }
             return null;
         }
 
@@ -676,8 +686,8 @@ namespace RimExodusBorderless
             ResetFocus(testNeighbor);
             Current.Game.CurrentMap = testNeighbor;
             // 压住焦点跟随，单独观察 CameraFocusFallback 是否把焦点抢走。
-            SetManualFocus(true);
             SetCamera(NeighborCenter(testNeighbor));
+            SetManualFocus(true);
             stage = Stage.FallbackObserve;
             ScheduleObserve(4);
         }
@@ -840,13 +850,14 @@ namespace RimExodusBorderless
             SetStaticField("CameraFocusFollow", "suppressUntilFrame", 0);
             SetStaticField("CameraFocusFollow", "lastFromMapId", -1);
             SetStaticField("CameraFocusFollow", "noReturnUntilFrame", 0);
-            SetStaticField("CameraFocusFollow", "manualFocus", false);
+            SetManualFocus(false);
             SetStaticField("CameraFocusFollow", "lastSeenMapId", current != null ? current.uniqueID : -1);
         }
 
         private static void SetManualFocus(bool value)
         {
-            SetStaticField("CameraFocusFollow", "manualFocus", value);
+            // 走真实入口，同时记录/清除点击锚点（2026-12-08：缝上实体可能不在多边形内）。
+            CameraFocusFollow.SetManualFocus(value);
         }
 
         private static void SetStaticField(string typeName, string fieldName, object value)
