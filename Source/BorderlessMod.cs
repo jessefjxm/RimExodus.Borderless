@@ -110,6 +110,15 @@ namespace RimExodusBorderless
                     new[] { typeof(Map), typeof(Vector3), typeof(Map), typeof(Vector3).MakeByRefType() }),
                 typeof(Patch_OffsetNormalize_Vector3), "Prefix", "Postfix");
 
+            // 鼠标拾取归属：按渲染顺序取最上层邻图（接缝拐角处主 mod 的正序会选到下面那张）。
+            TryBind(harmony, "SeamlessMapUtility.TryResolveMapPosition (topmost owner)",
+                () => AccessTools.Method(typeof(SeamlessMapUtility), nameof(SeamlessMapUtility.TryResolveMapPosition),
+                    new[]
+                    {
+                        typeof(Vector3), typeof(Map), typeof(Map).MakeByRefType(), typeof(IntVec3).MakeByRefType()
+                    }),
+                typeof(Patch_ClickOwnerTopmost), "Prefix", null);
+
             // 接缝 void 垫底（2026-12-03 修黑带/白线）。Prefix 临时写 topGrid、Postfix 立即还原，
             // 所以必须成对绑定；只绑一半会留下被改写的地形。
             TryBind(harmony, "SectionLayer_Terrain.Regenerate (seam bake)",

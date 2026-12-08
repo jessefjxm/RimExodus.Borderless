@@ -1,0 +1,876 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using HarmonyLib;
+using RimExodus;
+using RimWorld;
+using UnityEngine;
+using Verse;
+
+namespace RimExodusBorderless
+{
+    /// <summary>
+    /// DEV-ONLY 自动验收台：跨图焦点 / 镜头范围 / 点击归属。
+    ///
+    /// 为什么需要它：跨图焦点是"帧状态机 + 地图几何"的组合，人工只能看到最后一帧，
+    /// 无法复现"点进空图 → 往回平移 → 应在哪一格切回来"。这里用脚本化镜头 + 逐帧断言，
+    /// 把每个方向、每个接缝都跑一遍，并输出 `%TEMP%\rex-focus-report.txt`。
+    ///
+    /// 门控：`%TEMP%\rex-focus-harness` 存在才启动（内容不读）。删掉文件下次启动即关闭。
+    /// 不写存档、不改设置、不进入发布行为；跑完把 PASS/FAIL 汇总写一行 `Log.Warning`
+    /// （Log.Message 默认不进 Player.log，验收必须能被外部脚本读到）。
+    ///
+    /// 测试项：
+    ///  1. 拓扑：每张图的直接邻居、偏移、有效性、双向偏移互为相反数；
+    ///  2. 点击驻留：把 CurrentMap 切到空邻图（模拟点中该图 tile/实体）后，焦点必须留在该图；
+    ///  3. 平移回切：从空邻图往有效图方向逐格推镜头，第一次切回有效图的位置必须
+    ///     在"中心进入有效图方框"附近，而不是要等中心离开无效图方框（当前 bug 的形态）；
+    ///  4. 点击归属：空邻图里的实体投影回宿主后，`SeamlessMapUtility.TryResolveMapPosition`
+    ///     必须解析回实体自己那张图（专门抓"点右下却切到右上"）；
+    ///  5. 目标选择：`CameraRange.TryFindValidMapAt` 在采样点上的目标必须与几何一致；
+    ///  6. 焦点回退：不抑制 `CameraFocusFallback` 时，点进空图是否被立即拽回有效图。
+    /// </summary>
+    internal static class DevFocusHarness
+    {
+        private const string GateFile = "rex-focus-harness";
+        private const string ReportFile = "rex-focus-report.txt";
+
+        /// <summary>门控与报告写在 -savedatafolder 根目录（随测试档走，不依赖系统 TEMP）。</summary>
+        private static string BaseDir
+        {
+            get
+            {
+                try
+                {
+                    var folder = GenFilePaths.SaveDataFolderPath;
+                    if (!string.IsNullOrEmpty(folder)) return folder;
+                }
+                catch
+                {
+                }
+                return Path.GetTempPath();
+            }
+        }
+
+        private static string GatePath => Path.Combine(BaseDir, GateFile);
+        private static string ReportPath => Path.Combine(BaseDir, ReportFile);
+        private const int MaxPanSteps = 96;
+        private const float PanStep = 4f;
+
+        private static bool initialized;
+        private static bool active;
+        private static bool finished;
+        private static int nextFrame;
+        private static bool waiting;
+        private static int pass;
+        private static int fail;
+
+        private static Map home;
+        private static readonly List<Map> neighbors = new List<Map>();
+        private static int neighborIndex;
+        private static Map testNeighbor;
+        private static readonly List<Vector3> panPath = new List<Vector3>();
+        private static int panIndex;
+        private static int panExpectedIndex = -1;
+        private static bool panSwitched;
+        private static int panSwitchIndex = -1;
+        private static Vector3 panSwitchPoint;
+        private static Map panStartMap;
+        private static readonly StringBuilder report = new StringBuilder();
+
+        private static readonly List<Thing> thingsBuffer = new List<Thing>();
+        private static readonly List<Vector2> homePolygon = new List<Vector2>();
+
+        private enum Stage
+        {
+            Init,
+            HoldObserve,
+            PanStart,
+            PanObserve,
+            Resolve,
+            Range,
+            FallbackStart,
+            FallbackObserve,
+            Done
+        }
+
+        private static Stage stage;
+
+        internal static void Tick()
+        {
+            if (!initialized)
+            {
+                initialized = true;
+                try
+                {
+                    active = File.Exists(GatePath);
+                }
+                catch
+                {
+                    active = false;
+                }
+
+                if (!active) return;
+                Line("RimExodus Borderless focus harness");
+                Line("time=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+                Line("gate=" + GatePath);
+                Flush();
+            }
+
+            if (!active || finished) return;
+            if (Current.Game == null || Find.CurrentMap == null || Find.CameraDriver == null) return;
+            if (Current.ProgramState != ProgramState.Playing) return;
+            if (Find.TickManager == null || Find.TickManager.TicksGame < 60) return;
+            if (Time.frameCount < nextFrame) return;
+
+            try
+            {
+                if (waiting)
+                {
+                    waiting = false;
+                    Observe();
+                }
+                else
+                {
+                    Act();
+                }
+            }
+            catch (Exception ex)
+            {
+                Fail("harness exception: " + ex);
+                Finish();
+            }
+        }
+
+        // ------------------------------------------------------------------ 状态机
+
+        private static void Act()
+        {
+            switch (stage)
+            {
+                case Stage.Init:
+                    Init();
+                    break;
+                case Stage.HoldObserve:
+                    BeginHoldObserve();
+                    break;
+                case Stage.PanStart:
+                    BeginPan();
+                    break;
+                case Stage.PanObserve:
+                    NextPanStep();
+                    break;
+                case Stage.Resolve:
+                    RunResolveForNeighbor();
+                    stage = Stage.Range;
+                    NextFrame(2);
+                    break;
+                case Stage.Range:
+                    RunRangeForNeighbor();
+                    AdvanceAfterRange();
+                    break;
+                case Stage.FallbackStart:
+                    BeginFallbackAudit();
+                    break;
+                case Stage.FallbackObserve:
+                    ObserveFallbackAudit();
+                    break;
+                case Stage.Done:
+                    Finish();
+                    break;
+            }
+        }
+
+        private static void Observe()
+        {
+            switch (stage)
+            {
+                case Stage.HoldObserve:
+                    ObserveHold();
+                    break;
+                case Stage.PanObserve:
+                    ObservePan();
+                    break;
+                case Stage.FallbackObserve:
+                    ObserveFallbackAudit();
+                    break;
+            }
+        }
+
+        private static void ScheduleObserve(int frames = 2)
+        {
+            waiting = true;
+            nextFrame = Time.frameCount + Mathf.Max(1, frames);
+        }
+
+        private static void NextFrame(int frames = 1)
+        {
+            waiting = false;
+            nextFrame = Time.frameCount + Mathf.Max(1, frames);
+        }
+
+        // ------------------------------------------------------------------ 初始化
+
+        private static void Init()
+        {
+            Line("");
+            Line("== maps ==");
+            Line("current=" + Find.CurrentMap.uniqueID + " frame=" + Time.frameCount
+                 + " tick=" + Find.TickManager.TicksGame);
+
+            home = null;
+            neighbors.Clear();
+            for (var i = 0; i < Find.Maps.Count; i++)
+            {
+                var map = Find.Maps[i];
+                if (map == null || map.Disposed || map.IsPocketMap) continue;
+                var eff = BorderlessAutoNeighborLoader.IsEffectiveMap(map);
+                if (eff && home == null) home = map;
+                Line("map " + map.uniqueID + " tile=" + map.Tile + " size=" + map.Size.x
+                     + " parent=" + (map.Parent != null ? map.Parent.GetType().Name : "null")
+                     + " effective=" + (eff ? "1" : "0"));
+                var list = SeamlessTileGraph.GetAllNeighbors(map);
+                for (var j = 0; j < list.Count; j++)
+                {
+                    var n = list[j];
+                    Line("  nb " + n.map.uniqueID + " tile=" + n.worldTile
+                         + " off=(" + n.offset.x + "," + n.offset.z + ")"
+                         + " eff=" + (BorderlessAutoNeighborLoader.IsEffectiveMap(n.map) ? "1" : "0"));
+                }
+            }
+
+            if (home == null)
+            {
+                Fail("no effective map (home) found");
+                Finish();
+                return;
+            }
+
+            homePolygon.Clear();
+            try
+            {
+                var verts = SeamlessPolygonGeometry.BuildPolygonVertices(home.Tile.tileId, home.Size.x);
+                homePolygon.AddRange(verts);
+            }
+            catch (Exception ex)
+            {
+                Fail("home polygon failed: " + ex.Message);
+            }
+
+            var homeNeighbors = SeamlessTileGraph.GetAllNeighbors(home);
+            for (var i = 0; i < homeNeighbors.Count; i++)
+            {
+                var m = homeNeighbors[i].map;
+                if (m == null || m.Disposed || m == home || m.IsPocketMap) continue;
+                neighbors.Add(m);
+            }
+
+            Line("");
+            Line("home=" + home.uniqueID + " neighbors=" + neighbors.Count);
+            if (neighbors.Count == 0)
+            {
+                Fail("home has no loaded direct neighbors");
+                Finish();
+                return;
+            }
+
+            CheckOffsetReciprocity();
+            neighborIndex = 0;
+            stage = Stage.HoldObserve;
+            NextFrame(5);
+        }
+
+        private static void CheckOffsetReciprocity()
+        {
+            Line("");
+            Line("== offset reciprocity ==");
+            for (var i = 0; i < neighbors.Count; i++)
+            {
+                var nb = neighbors[i];
+                var okA = SeamlessViewProjection.TryProject(nb, Vector3.zero, home, out var a);
+                var okB = SeamlessViewProjection.TryProject(home, Vector3.zero, nb, out var b);
+                if (!okA || !okB)
+                {
+                    Fail("project " + home.uniqueID + "<->" + nb.uniqueID
+                         + " failed (" + okA + "/" + okB + ")");
+                    continue;
+                }
+
+                var sum = a + b;
+                var dist = Mathf.Sqrt(sum.x * sum.x + sum.z * sum.z);
+                if (dist > 1.1f)
+                    Fail("offset not reciprocal " + home.uniqueID + "<->" + nb.uniqueID
+                         + " a=(" + F(a.x) + "," + F(a.z) + ") b=(" + F(b.x) + "," + F(b.z) + ")");
+                else
+                    Pass("offset reciprocal " + home.uniqueID + "<->" + nb.uniqueID
+                         + " a=(" + F(a.x) + "," + F(a.z) + ")");
+            }
+        }
+
+        // ------------------------------------------------------------------ 点击驻留
+
+        private static void BeginHoldObserve()
+        {
+            if (neighborIndex >= neighbors.Count)
+            {
+                stage = Stage.Done;
+                NextFrame(2);
+                return;
+            }
+
+            testNeighbor = neighbors[neighborIndex];
+            Line("");
+            Line("== neighbor " + testNeighbor.uniqueID + " (" + (neighborIndex + 1) + "/" + neighbors.Count + ") ==");
+
+            // 模拟"点击空邻图里的东西"：先补住 fallback，再切 CurrentMap，再放到两图重叠区。
+            var suppressed = SuppressFallback(testNeighbor);
+            if (!suppressed) Fail("fallback suppression failed (reflection) for " + testNeighbor.uniqueID);
+            ResetFocus(testNeighbor);
+            Current.Game.CurrentMap = testNeighbor;
+            // 真实点击路径里 CurrentMap 是"别人切走的"：CameraFocusFollow 会把 manualFocus 置 true。
+            // 这里直接设置（测试台自己切图，不能让 Tick 把它误判成自动切换）。
+            SetManualFocus(true);
+            var p = NeighborCenter(testNeighbor);
+            SetCamera(p);
+            stage = Stage.HoldObserve;
+            ScheduleObserve(4);
+        }
+
+        private static void ObserveHold()
+        {
+            var current = Find.CurrentMap;
+            if (current != testNeighbor)
+            {
+                Fail("click-hold map " + testNeighbor.uniqueID + " -> " + current.uniqueID
+                     + " (should stay; fallback/auto-switch stole focus)");
+            }
+            else
+            {
+                Pass("click-hold map " + testNeighbor.uniqueID);
+            }
+
+            stage = Stage.PanStart;
+            NextFrame(3);
+        }
+
+        // ------------------------------------------------------------------ 平移回切
+
+        private static void BeginPan()
+        {
+            panPath.Clear();
+            panIndex = 0;
+            panSwitched = false;
+            panSwitchIndex = -1;
+            panStartMap = testNeighbor;
+            BuildPanPath();
+            if (panPath.Count < 2)
+            {
+                Fail("pan path for " + testNeighbor.uniqueID + " too short");
+                stage = Stage.Resolve;
+                NextFrame(2);
+                return;
+            }
+
+            SuppressFallback(testNeighbor);
+            ResetFocus(testNeighbor);
+            SetManualFocus(true);
+            // 镜头放在无效图内、两图重叠区里；CameraRange 会把它夹到有效图并集（规则 2）。
+            SetCamera(panPath[0]);
+            stage = Stage.PanObserve;
+            ScheduleObserve(3);
+
+            Line("pan " + testNeighbor.uniqueID + " expectedSwitchStep=" + panExpectedIndex
+                 + " path=" + panPath.Count + " start=" + V(panPath[0]) + " end=" + V(panPath[panPath.Count - 1]));
+        }
+
+        private static void NextPanStep()
+        {
+            if (panIndex >= panPath.Count)
+            {
+                Fail("pan " + testNeighbor.uniqueID + " never switched back to " + home.uniqueID);
+                FinishPanCase();
+                return;
+            }
+
+            SetCamera(panPath[panIndex]);
+            stage = Stage.PanObserve;
+            ScheduleObserve(1);
+        }
+
+        private static void ObservePan()
+        {
+            var current = Find.CurrentMap;
+            var actual = CameraPan.RootPosition(Find.CameraDriver);
+            if (current == home)
+            {
+                if (!panSwitched)
+                {
+                    panSwitched = true;
+                    panSwitchIndex = panIndex;
+                    panSwitchPoint = actual;
+                }
+
+                if (panIndex == 0)
+                {
+                    Fail("pan " + testNeighbor.uniqueID + " started already on " + home.uniqueID
+                         + " (click-hold did not stay)");
+                    FinishPanCase();
+                    return;
+                }
+
+                var expected = panExpectedIndex;
+                if (expected < 0)
+                {
+                    Fail("pan " + testNeighbor.uniqueID + " switched but no expected entry point");
+                }
+                else if (panSwitchIndex > expected + 2)
+                {
+                    Fail("pan " + testNeighbor.uniqueID + " switched late at step " + panSwitchIndex
+                         + " expected<=" + (expected + 2) + " point=" + V(panSwitchPoint)
+                         + " (manual-focus release waits for invalid map's whole box)");
+                }
+                else if (panSwitchIndex + 2 < expected)
+                {
+                    Fail("pan " + testNeighbor.uniqueID + " switched early at step " + panSwitchIndex
+                         + " expected>=" + (expected - 2) + " point=" + V(panSwitchPoint));
+                }
+                else
+                {
+                    Pass("pan " + testNeighbor.uniqueID + " switch at step " + panSwitchIndex
+                         + " expected=" + expected + " point=" + V(panSwitchPoint));
+                }
+
+                FinishPanCase();
+                return;
+            }
+
+            if (current != testNeighbor)
+            {
+                Fail("pan " + testNeighbor.uniqueID + " unexpected current=" + current.uniqueID
+                     + " at step " + panIndex + " point=" + V(actual));
+                FinishPanCase();
+                return;
+            }
+
+            panIndex++;
+            if (panIndex >= panPath.Count)
+            {
+                Fail("pan " + testNeighbor.uniqueID + " never switched back to " + home.uniqueID
+                     + " (current still " + current.uniqueID + ")");
+                FinishPanCase();
+                return;
+            }
+
+            NextPanStep();
+        }
+
+        private static void FinishPanCase()
+        {
+            ClearFallback();
+            Current.Game.CurrentMap = home;
+            ResetFocus(home);
+            SetCamera(new Vector3(home.Size.x * 0.5f, 0f, home.Size.z * 0.5f));
+            stage = Stage.Resolve;
+            NextFrame(3);
+        }
+
+        private static void BuildPanPath()
+        {
+            var o = ProjectOrZero(testNeighbor, Vector3.zero, home);
+            var start = new Vector2(o.x + testNeighbor.Size.x * 0.5f, o.z + testNeighbor.Size.z * 0.5f);
+            var target = new Vector2(home.Size.x * 0.5f, home.Size.z * 0.5f);
+            var dir = (target - start).normalized;
+            if (dir.sqrMagnitude < 0.01f) dir = new Vector2(0f, 1f);
+
+            // 从重叠区里靠近无效图的一侧开始，往家园中心推；每 4 格一步。
+            var p = start;
+            var homeMin = 2f;
+            var homeMaxX = home.Size.x - 2f;
+            var homeMaxZ = home.Size.z - 2f;
+            for (var i = 0; i < MaxPanSteps; i++)
+            {
+                // 无效图本地坐标（neighborLocal = homeLocal - origin）。
+                panPath.Add(new Vector3(p.x - o.x, 0f, p.y - o.z));
+                p += dir * PanStep;
+                if ((p - target).sqrMagnitude < PanStep * PanStep) break;
+            }
+
+            panExpectedIndex = -1;
+            // 期望：中心进入家园**多边形**（不是方形框）且离方框边 ≥6 格的那一步。
+            for (var i = 0; i < panPath.Count; i++)
+            {
+                var h = new Vector2(panPath[i].x + o.x, panPath[i].z + o.z);
+                var inPolygon = homePolygon.Count >= 3
+                    && SeamlessPolygonGeometry.ContainsPointAt(homePolygon, h.x, h.y);
+                var inBoxWithMargin = h.x >= homeMin + 6f && h.x <= homeMaxX - 6f
+                                      && h.y >= homeMin + 6f && h.y <= homeMaxZ - 6f;
+                if (inPolygon && inBoxWithMargin)
+                {
+                    panExpectedIndex = i;
+                    break;
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ 点击归属
+
+        private static void RunResolveForNeighbor()
+        {
+            var nb = neighbors[neighborIndex];
+            Line("resolve " + nb.uniqueID + ":");
+            var tested = 0;
+            var failed = 0;
+            var skipped = 0;
+            try
+            {
+                thingsBuffer.Clear();
+                thingsBuffer.AddRange(nb.listerThings.AllThings);
+                for (var i = 0; i < thingsBuffer.Count && tested < 200; i++)
+                {
+                    var thing = thingsBuffer[i];
+                    if (thing == null || thing.Destroyed || !thing.Spawned) continue;
+                    if (!SeamlessViewProjection.TryProject(nb, thing.Position.ToVector3Shifted(), home, out var homePos))
+                        continue;
+
+                    var cell = IntVec3.FromVector3(homePos);
+                    if (!cell.InBounds(home)) continue;
+                    if (home.terrainGrid != null && home.terrainGrid.TerrainAt(cell) != null
+                        && home.terrainGrid.TerrainAt(cell).defName != "RimExodus_Void")
+                    {
+                        // 家园自己认为这块地是实地形：原版会优先选中家园，跳过。
+                        skipped++;
+                        continue;
+                    }
+
+                    tested++;
+                    // 屏幕上真正的归属 = 按渲染顺序最上层的邻图（后画的在上）。
+                    var topmost = TopmostNeighborAt(cell);
+                    if (topmost == null)
+                    {
+                        // 落在接缝空档：点击不该切图。
+                        if (SeamlessMapUtility.TryResolveMapPosition(homePos, home, out var gapTarget, out _)
+                            && gapTarget != null && gapTarget != home)
+                        {
+                            failed++;
+                            if (failed <= 8)
+                                Fail("resolve " + nb.uniqueID + " gap thing=" + thing.def.defName
+                                     + " pos=" + thing.Position + " homePos=" + V(homePos)
+                                     + " -> map " + gapTarget.uniqueID + " (no map owns this point)");
+                        }
+                        continue;
+                    }
+
+                    if (!SeamlessMapUtility.TryResolveMapPosition(homePos, home, out var target, out var local))
+                    {
+                        failed++;
+                        if (failed <= 8)
+                            Fail("resolve " + nb.uniqueID + " thing=" + thing.def.defName
+                                 + " pos=" + thing.Position + " homePos=" + V(homePos)
+                                 + " -> refused, topmost=" + topmost.uniqueID);
+                        continue;
+                    }
+
+                    if (target != topmost)
+                    {
+                        failed++;
+                        if (failed <= 8)
+                            Fail("resolve " + nb.uniqueID + " thing=" + thing.def.defName
+                                 + " pos=" + thing.Position + " homePos=" + V(homePos)
+                                 + " -> map " + (target != null ? target.uniqueID.ToString() : "null")
+                                 + " topmost=" + topmost.uniqueID
+                                 + " (thing belongs map " + nb.uniqueID + ")");
+                    }
+                    else if (topmost == nb && (local - thing.Position).LengthHorizontalSquared > 9)
+                    {
+                        failed++;
+                        if (failed <= 8)
+                            Fail("resolve " + nb.uniqueID + " thing=" + thing.def.defName
+                                 + " pos=" + thing.Position + " -> local=" + local + " (offset >3)");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Fail("resolve " + nb.uniqueID + " threw: " + ex.Message);
+            }
+
+            Line("  tested=" + tested + " failed=" + failed + " skippedHomeTerrain=" + skipped
+                 + " totalThings=" + thingsBuffer.Count);
+            if (tested == 0 && skipped > 0)
+                Line("  (no thing outside home terrain; this direction is not click-testable from home)");
+        }
+
+        /// <summary>按渲染顺序（后画的邻图在上）取覆盖该格的最上层邻图；当前图不参与（邻图画在它上面）。</summary>
+        private static Map TopmostNeighborAt(IntVec3 homeCell)
+        {
+            var neighbors = SeamlessTileGraph.GetAllNeighbors(home);
+            for (var i = neighbors.Count - 1; i >= 0; i--)
+            {
+                var n = neighbors[i];
+                if (n.map == null || n.map.Disposed) continue;
+                var local = homeCell - n.offset;
+                if (!local.InBounds(n.map)) continue;
+                try
+                {
+                    var polygon = SeamlessPolygonGeometry.BuildPolygonVertices(n.map.Tile.tileId, n.map.Size.x);
+                    if (SeamlessPolygonGeometry.ContainsPoint(polygon, n.map.Size.x, local)) return n.map;
+                }
+                catch
+                {
+                }
+            }
+            return null;
+        }
+
+        // ------------------------------------------------------------------ 目标选择
+
+        private static void RunRangeForNeighbor()
+        {
+            var nb = neighbors[neighborIndex];
+            var o = ProjectOrZero(nb, Vector3.zero, home);
+            var samples = 0;
+            var wrong = 0;
+            var homeMin = 2f;
+            var homeMaxX = home.Size.x - 2f;
+            var homeMaxZ = home.Size.z - 2f;
+            for (var i = 0; i < panPath.Count; i++)
+            {
+                // panPath 是 nb 本地坐标；判定目标时传 nb 本地，期望值换算回家园坐标。
+                var h = new Vector2(panPath[i].x + o.x, panPath[i].z + o.z);
+                var pos = new Vector3(panPath[i].x, 0f, panPath[i].z);
+                samples++;
+                var got = CameraRange.TryFindValidMapAt(pos, nb, out var target);
+                var expected = h.x >= homeMin + 6f && h.x <= homeMaxX - 6f
+                               && h.y >= homeMin + 6f && h.y <= homeMaxZ - 6f;
+                if (expected != got || (got && target != home))
+                {
+                    wrong++;
+                    if (wrong <= 8)
+                        Line("  range mismatch pos=(" + F(h.x) + "," + F(h.y) + ") expected="
+                             + (expected ? home.uniqueID.ToString() : "none")
+                             + " got=" + (got && target != null ? target.uniqueID.ToString() : "none"));
+                }
+            }
+
+            if (wrong == 0)
+                Pass("range " + nb.uniqueID + " samples=" + samples);
+            else
+                Fail("range " + nb.uniqueID + " mismatches=" + wrong + "/" + samples);
+        }
+
+        // ------------------------------------------------------------------ fallback 审计
+
+        private static void BeginFallbackAudit()
+        {
+            if (neighborIndex >= neighbors.Count)
+            {
+                stage = Stage.Done;
+                NextFrame(2);
+                return;
+            }
+
+            testNeighbor = neighbors[neighborIndex];
+            ClearFallback();
+            ResetFocus(testNeighbor);
+            Current.Game.CurrentMap = testNeighbor;
+            // 压住焦点跟随，单独观察 CameraFocusFallback 是否把焦点抢走。
+            SetManualFocus(true);
+            SetCamera(NeighborCenter(testNeighbor));
+            stage = Stage.FallbackObserve;
+            ScheduleObserve(4);
+        }
+
+        private static void ObserveFallbackAudit()
+        {
+            var current = Find.CurrentMap;
+            if (current == testNeighbor)
+                Pass("fallback leaves clicked map " + testNeighbor.uniqueID + " alone");
+            else
+                Fail("fallback steals focus " + testNeighbor.uniqueID + " -> " + current.uniqueID
+                     + " (clicking an empty map should not be reverted)");
+
+            neighborIndex++;
+            stage = neighborIndex < neighbors.Count ? Stage.FallbackStart : Stage.Done;
+            if (neighborIndex < neighbors.Count)
+                NextFrame(3);
+            else
+                NextFrame(2);
+        }
+
+        private static void AdvanceAfterRange()
+        {
+            neighborIndex++;
+            ClearFallback();
+            Current.Game.CurrentMap = home;
+            ResetFocus(home);
+            SetCamera(new Vector3(home.Size.x * 0.5f, 0f, home.Size.z * 0.5f));
+            if (neighborIndex >= neighbors.Count)
+            {
+                neighborIndex = 0;
+                stage = Stage.FallbackStart;
+                NextFrame(5);
+            }
+            else
+            {
+                stage = Stage.HoldObserve;
+                NextFrame(4);
+            }
+        }
+
+        // ------------------------------------------------------------------ 收尾
+
+        private static void Finish()
+        {
+            if (finished) return;
+            finished = true;
+            active = false;
+            Line("");
+            Line("RESULT pass=" + pass + " fail=" + fail + " frame=" + Time.frameCount);
+            Flush();
+            Log.Warning("[RimExodus.Borderless] focus harness: pass=" + pass + " fail=" + fail
+                        + " report=" + ReportPath);
+            try
+            {
+                Messages.Message("Borderless focus harness: pass=" + pass + " fail=" + fail,
+                    MessageTypeDefOf.NeutralEvent, false);
+            }
+            catch
+            {
+                // UI 不在也无所谓
+            }
+        }
+
+        private static void Flush()
+        {
+            try
+            {
+                File.WriteAllText(ReportPath, report.ToString());
+            }
+            catch
+            {
+                // 诊断文件失败不影响游戏
+            }
+        }
+
+        private static void Line(string text)
+        {
+            report.AppendLine(text);
+        }
+
+        private static void Pass(string text)
+        {
+            pass++;
+            Line("PASS " + text);
+        }
+
+        private static void Fail(string text)
+        {
+            fail++;
+            Line("FAIL " + text);
+            Log.Warning("[RimExodus.Borderless] focus harness FAIL: " + text);
+            Flush();
+        }
+
+        // ------------------------------------------------------------------ 反射/几何工具
+
+        private static void SetCamera(Vector3 local)
+        {
+            var driver = Find.CameraDriver;
+            if (driver == null) return;
+            driver.SetRootPosAndSize(new Vector3(local.x, 0f, local.z), driver.RootSize);
+            CameraPan.ApplyToTransform(driver);
+            CameraPan.InvalidateViewRect();
+        }
+
+        /// <summary>邻图中心：一定在它自己的多边形里；相机范围会把它夹进有效图方框，正好模拟点击点。</summary>
+        private static Vector3 NeighborCenter(Map nb)
+            => new Vector3(nb.Size.x * 0.5f, 0f, nb.Size.z * 0.5f);
+
+        private static Vector3 OverlapCenterIn(Map nb)
+        {
+            // 家园方框与 nb 方框在 nb 本地坐标里的交叠中心；只用于"点击后的镜头位置"。
+            var homeOrigin = ProjectOrZero(home, Vector3.zero, nb);
+            var minX = Mathf.Max(2f, homeOrigin.x + 2f);
+            var maxX = Mathf.Min(nb.Size.x - 2f, homeOrigin.x + home.Size.x - 2f);
+            var minZ = Mathf.Max(2f, homeOrigin.z + 2f);
+            var maxZ = Mathf.Min(nb.Size.z - 2f, homeOrigin.z + home.Size.z - 2f);
+            if (maxX <= minX || maxZ <= minZ)
+                return new Vector3(nb.Size.x * 0.5f, 0f, nb.Size.z * 0.5f);
+            return new Vector3((minX + maxX) * 0.5f, 0f, (minZ + maxZ) * 0.5f);
+        }
+
+        private static Vector3 ProjectOrZero(Map from, Vector3 p, Map to)
+        {
+            return SeamlessViewProjection.TryProject(from, p, to, out var projected) ? projected : Vector3.zero;
+        }
+
+        private static bool SuppressFallback(Map map)
+        {
+            try
+            {
+                var field = typeof(CameraFocusFallback).GetField("handled", BindingFlags.NonPublic | BindingFlags.Static);
+                var set = field?.GetValue(null) as HashSet<int>;
+                if (set == null) return false;
+                set.Add(map.uniqueID);
+                return set.Contains(map.uniqueID);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void ClearFallback()
+        {
+            try
+            {
+                var field = typeof(CameraFocusFallback).GetField("handled", BindingFlags.NonPublic | BindingFlags.Static);
+                var set = field?.GetValue(null) as HashSet<int>;
+                set?.Clear();
+            }
+            catch
+            {
+            }
+        }
+
+        private static void ResetFocus(Map current)
+        {
+            SetStaticField("CameraFocusFollow", "suppressUntilFrame", 0);
+            SetStaticField("CameraFocusFollow", "lastFromMapId", -1);
+            SetStaticField("CameraFocusFollow", "noReturnUntilFrame", 0);
+            SetStaticField("CameraFocusFollow", "manualFocus", false);
+            SetStaticField("CameraFocusFollow", "lastSeenMapId", current != null ? current.uniqueID : -1);
+        }
+
+        private static void SetManualFocus(bool value)
+        {
+            SetStaticField("CameraFocusFollow", "manualFocus", value);
+        }
+
+        private static void SetStaticField(string typeName, string fieldName, object value)
+        {
+            try
+            {
+                var type = typeof(DevFocusHarness).Assembly.GetType("RimExodusBorderless." + typeName);
+                var field = type?.GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Static);
+                field?.SetValue(null, value);
+            }
+            catch
+            {
+            }
+        }
+
+        private static string V(Vector3 v) => "(" + F(v.x) + "," + F(v.z) + ")";
+
+        private static string F(float v) => v.ToString("F1");
+    }
+
+    /// <summary>dev-only 调用点：帧末执行，早于下一帧的焦点判定。</summary>
+    [HarmonyPatch(typeof(Game), nameof(Game.UpdatePlay))]
+    internal static class Patch_DevFocusHarness
+    {
+        private static void Postfix() => DevFocusHarness.Tick();
+    }
+}

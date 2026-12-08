@@ -16,7 +16,7 @@ namespace RimExodusBorderless
     /// 三条规则：
     /// - 2.1 镜头移动、中心进入**有效地图** ⇒ 强制切到有效地图（有效→有效、无效→有效都一样）；
     /// - 2.2 玩家**点击**无效地图里的 tile/实体切过去的焦点，此时 2.1 不生效，直到镜头中心离开那张
-    ///       无效图的方框（玩家正在观察它）；
+    ///       无效图**自己的多边形**（玩家正在观察它）；
     /// - 2.3 在无效地图内移动、没进入有效地图 ⇒ 不切。
     ///
     /// 判定 2.2 的边界：地图不是被我们自己切走的、且落在无效图上 ⇒ 玩家点入。
@@ -41,8 +41,24 @@ namespace RimExodusBorderless
         /// <summary>上一帧看到的当前地图（识别"地图是被别人切走的" = 玩家点击切换）。</summary>
         private static int lastSeenMapId = -1;
 
-        /// <summary>焦点是玩家点击切进无效图的：在镜头中心离开那张图的方框之前，规则 2.1 不生效。</summary>
+        /// <summary>焦点是玩家点击切进无效图的：在镜头中心离开那张图的多边形之前，规则 2.1 不生效。</summary>
         private static bool manualFocus;
+
+        /// <summary>当前地图自己的六边形是否包含这个浮点位置（多边形进程级缓存，帧内 6 邻查询很轻）。</summary>
+        private static bool CurrentMapPolygonContains(Map map, float x, float z)
+        {
+            try
+            {
+                var tile = map.Tile;
+                if (!tile.Valid) return true; // 拿不到几何时退回"压住"，避免误切
+                var polygon = SeamlessPolygonGeometry.BuildPolygonVertices(tile.tileId, map.Size.x);
+                return SeamlessPolygonGeometry.ContainsPointAt(polygon, x, z);
+            }
+            catch
+            {
+                return true;
+            }
+        }
 
         internal static void Tick()
         {
@@ -70,11 +86,14 @@ namespace RimExodusBorderless
                 var driverForBox = Find.CameraDriver;
                 if (driverForBox == null) return;
                 var p = CameraPan.RootPosition(driverForBox);
-                const float keep = 4f;
-                if (p.x >= -keep && p.x <= current.Size.x + keep
-                    && p.z >= -keep && p.z <= current.Size.z + keep)
-                    return; // 2.2 / 2.3：还在这张无效图里
-                manualFocus = false; // 离开方框 ⇒ 放行规则 2.1
+                // 2.2 / 2.3：镜头中心还落在当前那张无效图自己的多边形里（不是方形框）。
+                // 2026-12-06 实测：用 [0,size] 方形框会让镜头必须先离开无效图的整个方形，
+                // 而邻图方形与有效图重叠 30–156 格——回到有效图很长一段之后才切，用户看到
+                // 的就是"回到出生点范围了但焦点不动"。地图本身是六边形，应该按多边形判。
+                // 注意不能改成"进入有效图多边形就放行"：规则 2 把镜头夹在上一张有效图的
+                // 范围里，中心通常一直在有效图多边形内，那样点击无效图会立刻被弹回去。
+                if (CurrentMapPolygonContains(current, p.x, p.z)) return;
+                manualFocus = false; // 中心离开无效图多边形 ⇒ 放行规则 2.1
             }
 
             // 目标侧仍只认有效地图（TryFindValidMapAt 内部过滤），无效图永远不会被自动切进去。

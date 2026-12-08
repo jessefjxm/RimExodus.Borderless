@@ -19,9 +19,13 @@ namespace RimExodusBorderless
     /// </summary>
     internal static class CameraFocusFallback
     {
-        /// <summary>已经处理过的地图（uniqueID）：仅防重复触发，不做持久化。</summary>
+        /// <summary>已经处理过的地图（uniqueID）：仅防重复触发，不做持久化。测试台也用它抑制回退。</summary>
         private static readonly HashSet<int> handled = new HashSet<int>();
         private static readonly List<PlanetTile> tileBuffer = new List<PlanetTile>();
+
+        /// <summary>上一帧的当前地图 / 它当时是否有效：用于识别"有效 → 无效"这一刻。</summary>
+        private static int lastMapId = -1;
+        private static bool lastEffective;
 
         internal static void Tick()
         {
@@ -31,12 +35,28 @@ namespace RimExodusBorderless
             var current = Find.CurrentMap;
             if (current == null || current.Disposed) return;
 
-            if (BorderlessAutoNeighborLoader.IsEffectiveMap(current))
+            var effectiveNow = BorderlessAutoNeighborLoader.IsEffectiveMap(current);
+
+            // 只处理"当前图从有效变成无效"的那一次（最后一个玩家 pawn 死亡）。
+            // 玩家点进一张从来就没有 pawn 的空邻图时，lastEffective 在切图这一帧就是 false，
+            // 下一帧不能把焦点抢回有效图——这是焦点规则 2（点击无效图后 2.1 不生效）。
+            if (lastMapId != current.uniqueID)
             {
+                lastMapId = current.uniqueID;
+                lastEffective = effectiveNow;
+                return;
+            }
+
+            if (effectiveNow)
+            {
+                lastEffective = true;
                 handled.Remove(current.uniqueID); // 又重新有效（pawn 回来了）：允许下次再触发
                 return;
             }
-            if (!handled.Add(current.uniqueID)) return;   // 这张图已经处理过了
+
+            if (!lastEffective) return; // 本来就是空图：玩家点进来观察，不是"人死光了"
+            lastEffective = false;
+            if (!handled.Add(current.uniqueID)) return; // 这张图已经处理过了
 
             var target = FindNearestEffective(current);
             if (target == null || target == current) return;
