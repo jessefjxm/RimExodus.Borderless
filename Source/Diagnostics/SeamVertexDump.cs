@@ -562,7 +562,9 @@ namespace RimExodusBorderless
             if (scannedLiveDiff) return;
             var maps = Find.Maps;
             if (maps.Count < 4) return;
-            scannedLiveDiff = true;
+            // 生成期"图已存在但邻居表还没登记"时 pairs=0；那种情况下不能点一次性标记，
+            // 否则后面永远不再扫描（2026-12-08 实测：整轮都拿不到 liveDiff）。
+            var pairsSeen = 0;
             var buf = new List<SeamlessTileGraph.NeighborInfo>();
             for (var i = 0; i < maps.Count; i++)
             {
@@ -576,6 +578,7 @@ namespace RimExodusBorderless
                     var b = nv.map;
                     if (b == null || b.Disposed || !b.Tile.Valid) continue;
                     if (b.uniqueID <= a.uniqueID) continue; // 每对只算一次
+                    pairsSeen++;
                     try
                     {
                         var compared = 0;
@@ -634,6 +637,8 @@ namespace RimExodusBorderless
                     }
                 }
             }
+            // 只有真的处理到邻居对才点"一次性"标记；生成期表还没登记时不点，下次 dump 再试。
+            if (pairsSeen > 0) scannedLiveDiff = true;
         }
 
         /// <summary>
