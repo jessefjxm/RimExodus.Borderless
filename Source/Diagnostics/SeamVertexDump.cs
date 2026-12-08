@@ -207,6 +207,7 @@ namespace RimExodusBorderless
             DumpAllMapOffsets(sb);
             ScanRockAsymmetry(sb);
             ScanSeamRocks(sb);
+            ScanDuplicateItems(sb);
 
             // 自检：本包算的 offset 必须与 RE 邻居表登记的 offset 完全一致，否则接缝几何整体错位。
             for (var i = 0; i < neighbors.Count; i++)
@@ -258,6 +259,75 @@ namespace RimExodusBorderless
         /// 门控：`%TEMP%\rex-rockdiff` 存在才跑（很重，只在调 bug35 时开）。
         /// 输出每对一行 + 样例格，形如 `rockDiff a=0 b=1 both=.. onlyA=.. onlyB=.. sample=..`。
         /// </summary>
+        /// <summary>
+        /// dev（`%TEMP%\rex-dupitems` 门控）：量"接缝重叠区里物品跨图双份"的规模。
+        /// 每对相邻图，统计重叠区内 def 同时出现在两侧同类格上的次数 —— 这是"刷资源"副作用的分母。
+        /// 输出：`dupItems a=.. b=.. both=.. onlyA=.. onlyB=..`，并带 3 个样例格。
+        /// </summary>
+        private static void ScanDuplicateItems(System.Text.StringBuilder sb)
+        {
+            try
+            {
+                if (!File.Exists(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rex-dupitems"))) return;
+                var maps = Find.Maps;
+                var buf = new List<SeamlessTileGraph.NeighborInfo>();
+                for (var i = 0; i < maps.Count; i++)
+                {
+                    var a = maps[i];
+                    if (a == null || a.Disposed || a.IsPocketMap || !a.Tile.Valid) continue;
+                    buf.Clear();
+                    SeamlessTileGraph.PopulateNeighbors(a, buf);
+                    for (var k = 0; k < buf.Count; k++)
+                    {
+                        var nv = buf[k];
+                        var b = nv.map;
+                        if (b == null || b.Disposed || !b.Tile.Valid) continue;
+                        if (b.uniqueID <= a.uniqueID) continue;
+                        int both = 0, onlyA = 0, onlyB = 0;
+                        var sample = string.Empty;
+                        for (var x = 0; x < a.Size.x; x++)
+                        for (var z = 0; z < a.Size.z; z++)
+                        {
+                            var local = new IntVec3(x - nv.offset.x, 0, z - nv.offset.z);
+                            if (!local.InBounds(b)) continue;
+                            var cell = new IntVec3(x, 0, z);
+                            var la = CountItems(a, cell);
+                            var lb = CountItems(b, local);
+                            if (la > 0 && lb > 0)
+                            {
+                                both++;
+                                if (sample.Length < 60) sample += " " + x + "," + z;
+                            }
+                            else if (la > 0) onlyA++;
+                            else if (lb > 0) onlyB++;
+                        }
+                        sb.Append("dupItems a=").Append(a.uniqueID).Append(" b=").Append(b.uniqueID)
+                          .Append(" both=").Append(both)
+                          .Append(" onlyA=").Append(onlyA)
+                          .Append(" onlyB=").Append(onlyB)
+                          .Append(sample).Append('\n');
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                sb.Append("dupItems failed: ").Append(ex.Message).Append('\n');
+            }
+        }
+
+        private static int CountItems(Map map, IntVec3 cell)
+        {
+            var list = map.thingGrid.ThingsListAt(cell);
+            if (list == null) return 0;
+            var n = 0;
+            for (var i = 0; i < list.Count; i++)
+            {
+                var t = list[i];
+                if (t != null && !t.Destroyed && t.def != null && t.def.category == ThingCategory.Item) n++;
+            }
+            return n;
+        }
+
         /// <summary>
         /// dev：找出"接缝上存在自然岩、且被 ≥2 张图覆盖"的世界格，输出坐标与各图的本地格/def。
         /// 门控 `%TEMP%\rex-rockfind`。用于验证岩体销毁镜像（阶段 B）。

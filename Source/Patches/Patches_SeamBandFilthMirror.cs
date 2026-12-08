@@ -143,7 +143,11 @@ namespace RimExodusBorderless
             var srcGrid = src.terrainGrid;
             for (var i = 0; i < all.Count; i++)
             {
-                if (!(all[i] is Filth filth)) continue;
+                // 污物 + 物品（2026-12-08 阶段 C）：实测 `dupItems both=0` —— 存档里物品不是双份，
+                // 而是"只在其中一侧"，从另一侧看就被上层地形盖住。这里在读档时把它们补到对侧，
+                // 让两侧看到同一批东西。
+                var filth = all[i];
+                if (!(filth is Filth) && (filth?.def == null || filth.def.category != ThingCategory.Item)) continue;
                 if (filth.Destroyed || !filth.Spawned) continue;
                 var srcCell = filth.PositionHeld;
                 if (!srcCell.InBounds(src)) continue;
@@ -153,7 +157,7 @@ namespace RimExodusBorderless
                 var cell = srcCell + offset;
                 if (!cell.InBounds(map)) continue;
                 if (map.terrainGrid.TerrainAt(cell) == voidDef) continue;
-                if (HasSameFilth(map, cell, filth.def)) continue;
+                if (HasSameFilth(map, cell, filth.def, filth)) continue;
 
                 pendingDefs.Add(filth.def);
                 pendingCells.Add(cell);
@@ -176,13 +180,16 @@ namespace RimExodusBorderless
             return spawned;
         }
 
-        private static bool HasSameFilth(Map map, IntVec3 cell, ThingDef def)
+        private static bool HasSameFilth(Map map, IntVec3 cell, ThingDef def, Thing like)
         {
             var list = map.thingGrid.ThingsListAt(cell);
             if (list == null) return false;
             for (var i = 0; i < list.Count; i++)
             {
-                if (list[i] is Filth && list[i].def == def) return true;
+                var t = list[i];
+                if (t == null || t.Destroyed || t.def != def) continue;
+                if (like.def.MadeFromStuff && like.Stuff != null && t.Stuff != like.Stuff) continue;
+                return true;
             }
             return false;
         }
