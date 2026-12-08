@@ -168,39 +168,39 @@ namespace RimExodusBorderless
             target = null;
             if (host == null || host.Disposed) return false;
 
-            if (BorderlessAutoNeighborLoader.IsEffectiveMap(host))
-            {
-                const float keep = 4f;
-                if (pos.x >= -keep && pos.x <= host.Size.x + keep
-                    && pos.z >= -keep && pos.z <= host.Size.z + keep)
-                    return false;
-            }
+            // 先看镜头中心是否还在当前图**自己的六边形**里。相邻地图的方框重叠 30–156 格，
+            // 用方框会把“进入邻居”一直拖到离开当前方框（用户 2026-12-08 bug41：都过了半个边才切）。
+            // 多边形是地图的真实边界；还在当前图里就不换，出了边界才让规则 2.1 接管。
+            if (BorderlessAutoNeighborLoader.IsEffectiveMap(host)
+                && MapPolygonContains(host, pos.x, pos.z))
+                return false;
 
-            var bestMargin = float.MinValue;
             for (var i = 0; i < Find.Maps.Count; i++)
             {
                 var m = Find.Maps[i];
                 if (m == null || m.Disposed || m.IsPocketMap || m == host) continue;
                 if (!BorderlessAutoNeighborLoader.IsEffectiveMap(m)) continue;
                 if (!m.Tile.Valid || m.Tile.Layer != host.Tile.Layer) continue;
-                float ox = 0f, oz = 0f;
                 if (!SeamlessViewProjection.TryProject(m, Vector3.zero, host, out var offset)) continue;
-                ox = offset.x;
-                oz = offset.z;
-                var minX = ox + 2f;
-                var maxX = ox + m.Size.x - 2f;
-                var minZ = oz + 2f;
-                var maxZ = oz + m.Size.z - 2f;
-                if (pos.x < minX || pos.x > maxX || pos.z < minZ || pos.z > maxZ) continue;
-                // 命中的是"离边框最远"的那张（重叠区里选更深入的那个），并留 6 格迟滞。
-                var margin = Mathf.Min(Mathf.Min(pos.x - minX, maxX - pos.x),
-                    Mathf.Min(pos.z - minZ, maxZ - pos.z));
-                if (margin < 6f || margin <= bestMargin) continue;
-                bestMargin = margin;
+                if (!MapPolygonContains(m, pos.x - offset.x, pos.z - offset.z)) continue;
                 target = m;
+                return true;
             }
 
-            return target != null;
+            return false;
+        }
+
+        private static bool MapPolygonContains(Map map, float x, float z)
+        {
+            try
+            {
+                var polygon = SeamlessPolygonGeometry.BuildPolygonVertices(map.Tile.tileId, map.Size.x);
+                return SeamlessPolygonGeometry.ContainsPointAt(polygon, x, z);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         // ------------------------------------------------------------------ 重建

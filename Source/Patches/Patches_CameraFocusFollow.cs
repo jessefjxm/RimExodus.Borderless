@@ -151,6 +151,11 @@ namespace RimExodusBorderless
             driver.SetRootPosAndSize(newPos, size);
             CameraPan.ApplyToTransform(driver);
             CameraPan.InvalidateViewRect();
+            // setter 里的 Prewarm 用的是切图前镜头（目标图坐标系的旧位置）；这里按切图后的
+            // 新镜头再预热目标 section，避免切图当帧新图地形还没重建（2026-12-08 bug41 的闪一下）。
+            var view = driver.CurrentViewRect;
+            if (view.Width > 0 && view.Height > 0)
+                Patch_CurrentMap_Prewarm.PrewarmView(target, view);
 
             if (CameraRange.ProbeEnabled && Find.TickManager != null
                 && Find.TickManager.TicksGame - lastLogTick >= 120)
@@ -167,6 +172,9 @@ namespace RimExodusBorderless
     [HarmonyPatch(typeof(Game), nameof(Game.UpdatePlay))]
     internal static class Patch_UpdatePlay_CameraFocusFollow
     {
+        // 必须早于 FrameRepair.BeforePlans 和 RimExodus 的 BeginFrame：否则这一帧的计划还是旧图，
+        // 切图后新图会闪一帧（2026-12-08 bug41）。
+        [HarmonyPriority(900)]
         private static void Prefix() => CameraFocusFollow.Tick();
     }
 }

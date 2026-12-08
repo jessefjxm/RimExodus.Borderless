@@ -652,8 +652,10 @@ namespace RimExodusBorderless
                 var pos = new Vector3(panPath[i].x, 0f, panPath[i].z);
                 samples++;
                 var got = CameraRange.TryFindValidMapAt(pos, nb, out var target);
-                var expected = h.x >= homeMin + 6f && h.x <= homeMaxX - 6f
-                               && h.y >= homeMin + 6f && h.y <= homeMaxZ - 6f;
+                // 2026-12-08 bug41：触发口径已从“家园方框内缩 6 格”改为“进入家园自己的多边形”；
+                // 方框重叠 30–156 格会让切换晚半个边。
+                var expected = homePolygon.Count >= 3
+                               && SeamlessPolygonGeometry.ContainsPointAt(homePolygon, h.x, h.y);
                 if (expected != got || (got && target != home))
                 {
                     wrong++;

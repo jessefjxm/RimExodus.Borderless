@@ -125,6 +125,9 @@ namespace RimExodusBorderless
             }
         }
 
+        /// <summary>焦点跟随在切图后已经把镜头落到新图；用**新镜头**再预热一次目标视区。</summary>
+        internal static void PrewarmView(Map map, CellRect view) => Prewarm(map, view);
+
         private static void Prewarm(Map map, CellRect view)
         {
             if (view.Width <= 0 || view.Height <= 0) return;
