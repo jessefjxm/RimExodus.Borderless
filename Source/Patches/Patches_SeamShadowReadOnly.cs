@@ -80,14 +80,64 @@ namespace RimExodusBorderless
             if (!cell.InBounds(map)) return false;
             var poly = PolygonFor(map);
             if (poly == null || poly.Count < 3) return false;
+            bool outsideOwn;
             try
             {
-                return !SeamlessPolygonGeometry.ContainsPoint(poly, map.Size.x, cell);
+                outsideOwn = !SeamlessPolygonGeometry.ContainsPoint(poly, map.Size.x, cell);
             }
             catch
             {
                 return false;
             }
+            if (!outsideOwn) return false;
+            // 2026-12-08 修正（one-copy 之后）：**多边形外只是必要条件，不是充分条件**。
+            // one-copy 下接缝带里那件物品往往是世界上唯一的一份，把它判成"影子"会让小人搬不动
+            // （DevHaulTest 用 DeSpawn 模拟搬走，没走原版搬运判定，之前没抓到这个冲突）。
+            // 真正的影子 = 多边形外 **且** 对侧同一世界格上确实还有一份同样的东西（旧档双份形态）。
+            return HasCounterpartOnOtherMap(thing, map, cell);
+        }
+
+        /// <summary>对侧（覆盖同一世界格的其它图）是否有同 def/同材料的对应实体。</summary>
+        private static bool HasCounterpartOnOtherMap(Thing thing, Map map, IntVec3 cell)
+        {
+            try
+            {
+                var maps = Find.Maps;
+                for (var i = 0; i < maps.Count; i++)
+                {
+                    var other = maps[i];
+                    if (other == null || other.Disposed || other == map || other.IsPocketMap) continue;
+                    if (!other.Tile.Valid || !map.Tile.Valid) continue;
+                    if (other.Size.x != map.Size.x) continue;
+                    if (!VertexPatch.TryComputeOffset(map.Tile, map.Size.x, other.Tile, other.Size.x, out var offset))
+                        continue;
+                    var local = new IntVec3(cell.x - offset.x, 0, cell.z - offset.z);
+                    if (!local.InBounds(other)) continue;
+                    var list = other.thingGrid?.ThingsListAt(local);
+                    if (list == null) continue;
+                    for (var k = 0; k < list.Count; k++)
+                    {
+                        var o = list[k];
+                        if (o == null || o.Destroyed || o.def != thing.def) continue;
+                        if (thing.def.MadeFromStuff && o.Stuff != thing.Stuff) continue;
+                        return true;
+                    }
+                }
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>dev 探针用：该格是否在本图多边形内。</summary>
+        internal static int InsideOwnPolygon(Map map, IntVec3 cell)
+        {
+            var poly = PolygonFor(map);
+            if (poly == null) return -1;
+            try { return SeamlessPolygonGeometry.ContainsPoint(poly, map.Size.x, cell) ? 1 : 0; }
+            catch { return -1; }
         }
 
         private static List<Vector2> PolygonFor(Map map)
@@ -131,7 +181,11 @@ namespace RimExodusBorderless
             }
         }
 
-        /// <summary>dev 探针：拿真实 pawn 调一次原版判定，验证影子物品确实被判"不可搬"。</summary>
+        /// <summary>
+        /// dev 探针：拿真实 pawn 调**原版**判定，看接缝带里（自己多边形外）的物品能不能被自动搬走。
+        /// one-copy 之后这类物品通常是世界上唯一一份 —— 必须能搬，否则就是误判。
+        /// 输出：`band=<n> isShadow=<0/1> canAuto=<0/1> canJob=<0/1> blockedByUs=<计数增量>`
+        /// </summary>
         internal static string VerifyWithPawn(Map map)
         {
             try
@@ -145,9 +199,8 @@ namespace RimExodusBorderless
                 var all = map.listerThings.AllThings;
                 if (all == null) return "noThings";
                 var before = blockedCount;
-                var shadows = 0;
-                var blocked = 0;
-                for (var i = 0; i < all.Count && shadows < 3; i++)
+                Thing sample = null;
+                for (var i = 0; i < all.Count; i++)
                 {
                     var t = all[i];
                     if (t == null || t.Destroyed || !t.Spawned) continue;
@@ -155,10 +208,18 @@ namespace RimExodusBorderless
                     var c = t.PositionHeld;
                     if (!c.InBounds(map)) continue;
                     if (SeamlessPolygonGeometry.ContainsPoint(poly, map.Size.x, c)) continue;
-                    shadows++;
-                    if (!HaulAIUtility.PawnCanAutomaticallyHaul(pawn, t, false)) blocked++;
+                    sample = t;
+                    break;
                 }
-                return "shadows=" + shadows + " blocked=" + blocked + " counterDelta=" + (blockedCount - before);
+                if (sample == null) return "noBandItem";
+                var shadow = IsShadow(sample);
+                var canAuto = HaulAIUtility.PawnCanAutomaticallyHaul(pawn, sample, false);
+                var canJob = false;
+                try { canJob = HaulAIUtility.HaulToStorageJob(pawn, sample, false) != null; } catch { }
+                return "band=1 isShadow=" + (shadow ? 1 : 0)
+                       + " canAuto=" + (canAuto ? 1 : 0)
+                       + " canJob=" + (canJob ? 1 : 0)
+                       + " blockedByUs=" + (blockedCount - before);
             }
             catch (System.Exception ex)
             {

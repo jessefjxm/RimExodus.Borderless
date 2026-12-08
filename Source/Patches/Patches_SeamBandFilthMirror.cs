@@ -143,11 +143,9 @@ namespace RimExodusBorderless
             var srcGrid = src.terrainGrid;
             for (var i = 0; i < all.Count; i++)
             {
-                // 污物 + 物品（2026-12-08 阶段 C）：实测 `dupItems both=0` —— 存档里物品不是双份，
-                // 而是"只在其中一侧"，从另一侧看就被上层地形盖住。这里在读档时把它们补到对侧，
-                // 让两侧看到同一批东西。
-                // 只镜像污物（不可搬运、不会刷资源）。**可搬运物品不镜像**（2026-12-08 方案 §4.1）：
-                // 物品只留一份，另一侧靠邻图渲染 + 点击路由看到/交互。
+                // 只镜像**污物**（不可搬运、不会刷资源）。可搬运物品**不镜像**：
+                // `seam-one-copy-two-views` 方案下物品只留一份，另一侧靠邻图渲染 + 点击路由看到/交互；
+                // 复制物品会在两张图各搬一次 = 刷资源（2026-12-08 实测 `dupItems both` 曾因镜像抬到 17~24）。
                 if (!(all[i] is Filth filth)) continue;
                 if (filth.Destroyed || !filth.Spawned) continue;
                 var srcCell = filth.PositionHeld;
