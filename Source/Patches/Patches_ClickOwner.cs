@@ -186,7 +186,11 @@ namespace RimExodusBorderless
             return true;
         }
 
-        /// <summary>该格是否有已 spawned 的实体（Pawn 也算：点 pawn 也要路由）。</summary>
+        /// <summary>
+        /// 该格是否有**可绘制**的已 spawned 实体。
+        /// 必须是"看得见"的：`RimExodus_SeamlessEnterSpot` 这类 `drawerType=None` 的隐形实体不能让
+        /// 点击路由抢在最上层规则前面（2026-12-08 焦点验收台实测：2 条 resolve 断言因此失败）。
+        /// </summary>
         private static bool HasSpawnedThing(Map map, IntVec3 cell)
         {
             try
@@ -196,7 +200,9 @@ namespace RimExodusBorderless
                 for (var i = 0; i < list.Count; i++)
                 {
                     var t = list[i];
-                    if (t != null && !t.Destroyed && t.Spawned) return true;
+                    if (t == null || t.Destroyed || !t.Spawned) continue;
+                    if (t.def != null && t.def.drawerType == DrawerType.None) continue;
+                    return true;
                 }
                 return false;
             }
