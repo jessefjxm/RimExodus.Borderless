@@ -55,7 +55,6 @@ namespace RimExodusBorderless
         private static Map pendingTarget;
         private static bool pendingPreservedCamera;
         private static bool nextSwitchPreservesCamera;
-        private static int preservedSwitchFrame = -1;
 
         /// <summary>切图前目标图的记忆镜头位置（原版 `Notify_SwitchedMap` 会跳到这里）。</summary>
         private static Vector3 pendingFallback;
@@ -92,11 +91,34 @@ namespace RimExodusBorderless
         /// </summary>
         internal static void MarkPreservedCameraSwitch() => nextSwitchPreservesCamera = true;
 
+        /// <summary>
+        /// 焦点在帧起点切图后，强制按新 host/新镜头重收集一次渲染计划。
+        /// 只依赖 FrameRepair.BeforePlans 的 hostChanged 判断不够：如果 RimExodus 的 BeginFrame
+        /// 已经在切图前跑过，plansHost 仍是新图，hostChanged=false，旧计划会留一整帧
+        /// （2026-12-08 bug41 截图：切图帧左侧邻图整块黑、下一帧恢复）。
+        /// </summary>
+        internal static void RecollectPlansForFocusSwitch()
+        {
+            if (!RepairOn || !SeamlessNativeRendering.Enabled) return;
+            if (Current.Game == null || Find.CurrentMap == null) return;
+            var ok = TryRecollectPlans();
+            plansHost = Find.CurrentMap;
+            plansEpoch = DormancyEpoch.Value;
+            repairedFrame = Time.frameCount;
+            hostCheckedFrame = Time.frameCount;
+            hostPlanOk = true;
+            if (ok && Time.frameCount - lastRepairLogFrame > 120)
+            {
+                lastRepairLogFrame = Time.frameCount;
+                Log.Message("[RimExodus.Borderless] focus plans recollected for map "
+                    + plansHost.uniqueID + " frame=" + Time.frameCount);
+            }
+        }
+
         internal static void MarkSwitch(Map target)
         {
             pendingPreservedCamera = nextSwitchPreservesCamera;
             nextSwitchPreservesCamera = false;
-            if (pendingPreservedCamera) preservedSwitchFrame = Time.frameCount;
             if (target == null || target.Disposed) return;
             try
             {
@@ -446,10 +468,6 @@ namespace RimExodusBorderless
         {
             if (Settings != null && !Settings.repairMidFrameSwitch) return;
             if (camAligned) return;
-            // 连续镜头过缝是 CameraFocusFollow 在帧起点切图；它已经把镜头落到新图坐标。
-            // 这里再锁回旧图坐标系会和“保持世界位置”的目标打架，恢复时还会被 CameraRange
-            // 当成新图坐标二次夹取（2026-12-08 bug41：过缝后跳到出生图右上）。
-            if (preservedSwitchFrame == Time.frameCount) return;
             if (!CameraPan.Ready) return;
             var current = Find.CurrentMap;
             if (current == null || current.Disposed) return;

@@ -156,6 +156,9 @@ namespace RimExodusBorderless
             var view = driver.CurrentViewRect;
             if (view.Width > 0 && view.Height > 0)
                 Patch_CurrentMap_Prewarm.PrewarmView(target, view);
+            // 切图后立刻按新 host/新镜头重收集渲染计划；否则切图帧可能还画上一帧的旧计划，
+            // 表现为左侧邻图整块黑/场景偏移一帧（2026-12-08 bug41）。
+            FrameRepair.RecollectPlansForFocusSwitch();
 
             if (CameraRange.ProbeEnabled && Find.TickManager != null
                 && Find.TickManager.TicksGame - lastLogTick >= 120)
