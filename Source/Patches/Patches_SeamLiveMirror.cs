@@ -22,8 +22,9 @@ namespace RimExodusBorderless
     ///   - 递归保护：镜像写入本身会再次触发本补丁，用 `mirroring` 静态标志挡掉；
     ///   - 与 WorldRaster 互斥（raster 走它自己的 `Patch_EditMirror`）。
     ///
-    /// 【边界】只做 **terrain** 这一层。屋顶/岩体/物品各自有写入路径（`RoofGrid.SetRoof`、
-    /// 岩石 Spawn/Destroy、物品 haul），要各自挂；物品层还牵扯"跨图双份刷资源"，单独排期。
+    /// 【边界（2026-12-08 更新）】现在覆盖：**地形 / 屋顶 / 岩体·矿脉 / 非岩体建筑 / 污物厚度**。
+    /// **可搬运物品不镜像** —— `seam-one-copy-two-views` 方案下物品只留一份，另一侧靠邻图渲染
+    /// 看到、靠点击路由交互；复制会变成"两张图各搬一次"的刷资源漏洞。
     ///
     /// 门控：总开关 + `vertexPatch` + `seamLiveMirror`（默认开）。
     /// </summary>
@@ -364,10 +365,11 @@ namespace RimExodusBorderless
         }
 
         /// <summary>
-        /// 阶段 C：实体生成镜像。A 图上刷出来的物品/建筑，覆盖同一世界格的 B/C 图也补一份同 def 同材料。
+        /// 实体生成镜像：A 图上刷出来的**非岩体建筑**（含污物以外的阻挡物），
+        /// 覆盖同一世界格的 B/C 图也补一份同 def 同材料。
         /// 幂等：同格已有同 def+同 stuff 的实体就跳过（重复读档不会越堆越多）。
-        /// **注意**：这会产生"跨图双份"，因此可搬运物品在 B 图也能被搬 —— 等于刷资源（已在文档里
-        /// 记为已知副作用，后续用"owner 唯一 + 影子只读"解决）。
+        /// **可搬运物品不在镜像集合里**（见 `IsMirroredThing`）：one-copy 下物品只留一份，
+        /// 复制会导致两张图各搬一次 = 刷资源。
         /// </summary>
         private static void SpawnSetupPostfix(Thing __instance, Map map, bool respawningAfterLoad)
         {
@@ -451,9 +453,11 @@ namespace RimExodusBorderless
         }
 
         /// <summary>
-        /// 阶段 B：岩体/建筑的运行时镜像。玩家在 A 图挖掉一块自然岩，覆盖同一世界格的 B/C 图
-        /// 也必须没有那块岩 —— 否则两侧观感分叉（而且 B 图上那块"幽灵岩"还能被挖一次）。
-        /// 只处理 `isNaturalRock` 的 Building：玩家建筑走的是另一条路径（还没做）。
+        /// 岩体/建筑/污物的运行时**销毁**镜像。玩家在 A 图挖掉一块自然岩（或拆掉一个非岩体建筑、
+        /// 清掉一坨污物），覆盖同一世界格的 B/C 图也必须没有它 —— 否则两侧观感分叉，
+        /// 而且 B 图上那件"幽灵物"还能再处理一次。
+        /// 判据与生成镜像共用 `IsMirroredThing`（岩/矿脉 + 污物 + 非岩体建筑；**可搬运物品不在内**，
+        /// 它只存在一份，没有"对侧那份"可删）。
         /// </summary>
         private static void DestroyPrefix(Thing __instance, DestroyMode mode)
         {
