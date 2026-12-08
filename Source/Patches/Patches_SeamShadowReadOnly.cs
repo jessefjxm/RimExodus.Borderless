@@ -182,9 +182,11 @@ namespace RimExodusBorderless
         }
 
         /// <summary>
-        /// dev 探针：拿真实 pawn 调**原版**判定，看接缝带里（自己多边形外）的物品能不能被自动搬走。
-        /// one-copy 之后这类物品通常是世界上唯一一份 —— 必须能搬，否则就是误判。
-        /// 输出：`band=<n> isShadow=<0/1> canAuto=<0/1> canJob=<0/1> blockedByUs=<计数增量>`
+        /// dev 探针：在**可达的接缝带格**（自己多边形外）上放一件**唯一**物品，
+        /// 然后用原版判定问"小人能不能自动搬走它"。这是 one-copy 的关键断言：
+        /// 接缝带里的唯一一份必须可搬。
+        ///
+        /// 输出：`bandCell=x,z walkable=1 isShadow=0 canAuto=1 canJob=1 blockedByUs=0`
         /// </summary>
         internal static string VerifyWithPawn(Map map)
         {
@@ -196,27 +198,58 @@ namespace RimExodusBorderless
                 var allPawns = map.mapPawns?.AllPawnsSpawned;
                 if (allPawns != null && allPawns.Count > 0) pawn = allPawns[0];
                 if (pawn == null) return "noPawn";
-                var all = map.listerThings.AllThings;
-                if (all == null) return "noThings";
-                var before = blockedCount;
-                Thing sample = null;
-                for (var i = 0; i < all.Count; i++)
+                if (voidDef == null) voidDef = DefDatabase<TerrainDef>.GetNamedSilentFail(VoidDefName);
+
+                // 在 pawn 周围找一格：自己多边形外、地形非 void、可站立
+                var origin = pawn.PositionHeld;
+                IntVec3 bandCell = IntVec3.Invalid;
+                for (var r = 2; r <= 130 && !bandCell.IsValid; r++)
                 {
-                    var t = all[i];
-                    if (t == null || t.Destroyed || !t.Spawned) continue;
-                    if (t.def == null || t.def.category != ThingCategory.Item) continue;
-                    var c = t.PositionHeld;
-                    if (!c.InBounds(map)) continue;
-                    if (SeamlessPolygonGeometry.ContainsPoint(poly, map.Size.x, c)) continue;
-                    sample = t;
-                    break;
+                    for (var dx = -r; dx <= r && !bandCell.IsValid; dx++)
+                    for (var dz = -r; dz <= r && !bandCell.IsValid; dz++)
+                    {
+                        if (dx != -r && dx != r && dz != -r && dz != r) continue;
+                        var c = new IntVec3(origin.x + dx, 0, origin.z + dz);
+                        if (!c.InBounds(map)) continue;
+                        var terr = map.terrainGrid.TerrainAt(c);
+                        if (terr == null || (voidDef != null && terr == voidDef)) continue;
+                        if (!c.Walkable(map)) continue;
+                        if (SeamlessPolygonGeometry.ContainsPoint(poly, map.Size.x, c)) continue;
+                        // 必须是 pawn 真能走过去的格（否则"能不能搬"就没意义了）
+                        if (!pawn.CanReach(c, PathEndMode.OnCell, Danger.Deadly)) continue;
+                        bandCell = c;
+                    }
                 }
-                if (sample == null) return "noBandItem";
-                var shadow = IsShadow(sample);
-                var canAuto = HaulAIUtility.PawnCanAutomaticallyHaul(pawn, sample, false);
+                if (!bandCell.IsValid) return "noReachableBandCell";
+
+                var def = ThingDefOf.Silver;
+                Thing thing = null;
+                var list = map.thingGrid.ThingsListAt(bandCell);
+                if (list != null)
+                {
+                    for (var i = 0; i < list.Count; i++)
+                    {
+                        var t = list[i];
+                        if (t != null && !t.Destroyed && t.def == def) { thing = t; break; }
+                    }
+                }
+                if (thing == null)
+                {
+                    thing = ThingMaker.MakeThing(def);
+                    thing.stackCount = 20;
+                    GenSpawn.Spawn(thing, bandCell, map);
+                }
+
+                var before = blockedCount;
+                var shadow = IsShadow(thing);
+                var canAuto = HaulAIUtility.PawnCanAutomaticallyHaul(pawn, thing, false);
                 var canJob = false;
-                try { canJob = HaulAIUtility.HaulToStorageJob(pawn, sample, false) != null; } catch { }
-                return "band=1 isShadow=" + (shadow ? 1 : 0)
+                try { canJob = HaulAIUtility.HaulToStorageJob(pawn, thing, false) != null; } catch { }
+                // 收尾：把探针放的那堆删掉，别污染地图
+                try { if (thing.Spawned) thing.DeSpawn(); } catch { }
+
+                return "bandCell=" + bandCell.x + "," + bandCell.z
+                       + " walkable=1 isShadow=" + (shadow ? 1 : 0)
                        + " canAuto=" + (canAuto ? 1 : 0)
                        + " canJob=" + (canJob ? 1 : 0)
                        + " blockedByUs=" + (blockedCount - before);
