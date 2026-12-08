@@ -181,6 +181,37 @@ namespace RimExodusBorderless
             }
         }
 
+        /// <summary>dev 探针共用：在 pawn 附近找一格"自己多边形外 + 非 void + 可站立 + CanReach"的带格。</summary>
+        internal static bool TryFindReachableBandCell(Map map, Pawn pawn, out IntVec3 found)
+        {
+            found = IntVec3.Invalid;
+            try
+            {
+                var poly = PolygonFor(map);
+                if (poly == null || pawn == null) return false;
+                if (voidDef == null) voidDef = DefDatabase<TerrainDef>.GetNamedSilentFail(VoidDefName);
+                var origin = pawn.PositionHeld;
+                for (var r = 2; r <= 130 && !found.IsValid; r++)
+                {
+                    for (var dx = -r; dx <= r && !found.IsValid; dx++)
+                    for (var dz = -r; dz <= r && !found.IsValid; dz++)
+                    {
+                        if (dx != -r && dx != r && dz != -r && dz != r) continue;
+                        var c = new IntVec3(origin.x + dx, 0, origin.z + dz);
+                        if (!c.InBounds(map)) continue;
+                        var terr = map.terrainGrid.TerrainAt(c);
+                        if (terr == null || (voidDef != null && terr == voidDef)) continue;
+                        if (!c.Walkable(map)) continue;
+                        if (SeamlessPolygonGeometry.ContainsPoint(poly, map.Size.x, c)) continue;
+                        if (!pawn.CanReach(c, PathEndMode.OnCell, Danger.Deadly)) continue;
+                        found = c;
+                    }
+                }
+                return found.IsValid;
+            }
+            catch { return false; }
+        }
+
         /// <summary>
         /// dev 探针：在**可达的接缝带格**（自己多边形外）上放一件**唯一**物品，
         /// 然后用原版判定问"小人能不能自动搬走它"。这是 one-copy 的关键断言：
@@ -200,26 +231,8 @@ namespace RimExodusBorderless
                 if (pawn == null) return "noPawn";
                 if (voidDef == null) voidDef = DefDatabase<TerrainDef>.GetNamedSilentFail(VoidDefName);
 
-                // 在 pawn 周围找一格：自己多边形外、地形非 void、可站立
-                var origin = pawn.PositionHeld;
-                IntVec3 bandCell = IntVec3.Invalid;
-                for (var r = 2; r <= 130 && !bandCell.IsValid; r++)
-                {
-                    for (var dx = -r; dx <= r && !bandCell.IsValid; dx++)
-                    for (var dz = -r; dz <= r && !bandCell.IsValid; dz++)
-                    {
-                        if (dx != -r && dx != r && dz != -r && dz != r) continue;
-                        var c = new IntVec3(origin.x + dx, 0, origin.z + dz);
-                        if (!c.InBounds(map)) continue;
-                        var terr = map.terrainGrid.TerrainAt(c);
-                        if (terr == null || (voidDef != null && terr == voidDef)) continue;
-                        if (!c.Walkable(map)) continue;
-                        if (SeamlessPolygonGeometry.ContainsPoint(poly, map.Size.x, c)) continue;
-                        // 必须是 pawn 真能走过去的格（否则"能不能搬"就没意义了）
-                        if (!pawn.CanReach(c, PathEndMode.OnCell, Danger.Deadly)) continue;
-                        bandCell = c;
-                    }
-                }
+                var bandCell = IntVec3.Invalid;
+                TryFindReachableBandCell(map, pawn, out bandCell);
                 if (!bandCell.IsValid) return "noReachableBandCell";
 
                 var def = ThingDefOf.Silver;
