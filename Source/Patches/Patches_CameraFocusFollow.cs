@@ -34,6 +34,21 @@ namespace RimExodusBorderless
         private static int suppressUntilFrame;
         private static int lastLogTick = -1000;
 
+        // 静态镜头下不需要每帧重跑跨图焦点搜索：镜头中心没动时，规则 2.1 的
+        // “进入另一张有效图”不可能发生。缓存上一帧的位置/地图，移动超过 0.1 格才重算。
+        private static Vector3 lastSearchPos;
+        private static int lastSearchMapId = -1;
+        private static bool lastSearchValid;
+
+        /// <summary>下一次 lastSeenMapId 变化来自玩家跨图点击（而不是 pawn 过缝/自动切图）。</summary>
+        private static bool manualClickSwitch;
+
+        /// <summary>由 Selector.SelectInternal 的跨图 Prefix 调用：标记这次切图是玩家点击。</summary>
+        internal static void NoteManualClickSwitch() => manualClickSwitch = true;
+
+        /// <summary>玩家点击切进邻图后、镜头中心离开该图前的观察窗口；此期间范围夹取不得把镜头拽回。</summary>
+        internal static bool ManualFocus => manualFocus;
+
         /// <summary>上一帧看到的当前地图（识别"地图是被别人切走的" = 玩家点击切换）。</summary>
         private static int lastSeenMapId = -1;
 
@@ -112,6 +127,10 @@ namespace RimExodusBorderless
             if (!BorderlessSettings.MasterEnabled) return;
             if (!CameraRange.Enabled || !CameraPan.Ready) return;
             if (Current.Game == null) return;
+#if RIMEXODUS_DEV_PROBES
+            // dev 实机点击台：相机被钉在邻图目标上时，先禁止自动焦点抢走，等真实鼠标点击。
+            if (DevRealClickHelper.SuppressFocus) return;
+#endif
             if (Time.frameCount < suppressUntilFrame) return;
             var current = Find.CurrentMap;
             if (current == null || current.Disposed) return;
@@ -120,13 +139,15 @@ namespace RimExodusBorderless
             if (lastSeenMapId != current.uniqueID)
             {
                 var switchedByUs = Time.frameCount < suppressUntilFrame;
+                var clicked = manualClickSwitch;
+                manualClickSwitch = false;
                 lastSeenMapId = current.uniqueID;
-                SetManualFocus(!switchedByUs && !effectiveNow);
+                // 点击有效/无效邻图都进入 manualFocus：镜头中心还在被点中的图上时，
+                // 规则 2.1 不抢焦点；离开该图多边形/锚点后自动放行。
+                SetManualFocus(!switchedByUs && (clicked || !effectiveNow));
             }
-            else if (effectiveNow)
-            {
-                SetManualFocus(false);
-            }
+            // 不再在 effectiveNow 时无条件清 manualFocus：点击到有效邻图后，镜头中心仍停在
+            // 旧图（点击不甩镜头），必须让 manualFocus 压住规则 2.1；否则会当帧弹回去。
 
             if (manualFocus)
             {
@@ -153,9 +174,16 @@ namespace RimExodusBorderless
             if (driver == null) return;
 
             var pos = CameraPan.RootPosition(driver);
+            if (lastSearchValid && current.uniqueID == lastSearchMapId
+                && (pos - lastSearchPos).sqrMagnitude < 0.01f
+                && Time.frameCount > forcedCameraUntil)
+                return;
+            lastSearchValid = true;
+            lastSearchMapId = current.uniqueID;
+            lastSearchPos = pos;
             if (!CameraRange.TryFindValidMapAt(pos, current, out var target) || target == null || target == current)
                 return;
-            if (!SeamlessViewProjection.TryProject(current, pos, target, out var projected)) return;
+            if (!SeamlessViewProjection.TryProjectView(current, pos, target, out var projected)) return;
 
             var size = driver.RootSize;
             var newPos = new Vector3(projected.x, 0f, projected.z);
@@ -165,6 +193,11 @@ namespace RimExodusBorderless
             forcedCameraPos = newPos;
             forcedCameraSize = size;
             forcedCameraUntil = Time.frameCount + 2;
+
+            // native 的 CollectViews 在切图后的下一次 BeginFrame 收集新 host 的计划；
+            // 它按 SeamlessDormancyManager.IsDormant 跳过邻图。切图前先把新 host 的邻圈唤醒，
+            // 保证第一帧计划就包含邻居，而不是等 60 帧一次的周期唤醒。
+            if (RenderBackend.Native) VisibleRingGuard.EnsureRingAwake(target);
 
             // 走原版 setter：它负责休眠唤醒、殖民者栏刷新、地图 UI 通知等一整套切图语义。
             // 原生相机位置随后覆盖为"同一世界位置在新图坐标系里的坐标"。

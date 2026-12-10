@@ -48,11 +48,14 @@ namespace RimExodusBorderless
             }
 
             RegisterManualPatches(harmony);
+            // native 下让出 RE 的焦点/范围 owner（装机版没有这些类型时只是日志）。
+            NativeOwnerCompat.Install(harmony);
             Patch_CrossMapMeleeGuard.Install(harmony);
             Patch_SpecialTreesSeamlessGuard.Install(harmony);
 #if RIMEXODUS_DEV_PROBES
             SeamTerrainDump.Install(harmony);
             SeamVertexDump.Install(harmony);
+            NativeParityProbe.Install(harmony);
 #endif
             DeterministicTerrainPatches.Install(harmony);
             // 2026-12-08 接缝顶点裁决 + 全球海岸线（Phase 1/2）。两者都只影响之后新生成的地图。
@@ -65,6 +68,7 @@ namespace RimExodusBorderless
             SeamShadowReadOnly.Install(harmony);
 
             Log.Message("[RimExodus.Borderless] build=backport-1.1.0");
+            RenderBackend.LogStartup();
             Log.Message("[RimExodus.Borderless] loaded. GetPatchedMethods: "
                 + harmony.GetPatchedMethods().Count() + " methods.");
         }

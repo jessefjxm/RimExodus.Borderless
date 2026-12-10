@@ -79,10 +79,19 @@ namespace RimExodusBorderless
         private static bool panSwitched;
         private static int panSwitchIndex = -1;
         private static Vector3 panSwitchPoint;
-        private static Vector3 panLastNeighborPos;
+        private static Vector3 panStepNeighborPos;
         private static bool panContinuityChecked;
         private static Map panStartMap;
         private static readonly StringBuilder report = new StringBuilder();
+
+        // native 断言：切图帧黑像素 / 进入未加载 void / 当帧切图 / 往返
+        private static int panStepFrame = -1;
+        private static int panSwitchFrame = -1;
+        private static int shotCaptureLeft;
+        private static int shotCheckFrame = -1;
+        private static int shotRetry;
+        private static readonly List<string> shotPaths = new List<string>();
+        private static bool panVoidReported;
 
         private static readonly List<Thing> thingsBuffer = new List<Thing>();
         private static readonly List<Vector2> homePolygon = new List<Vector2>();
@@ -127,6 +136,8 @@ namespace RimExodusBorderless
             if (Current.Game == null || Find.CurrentMap == null || Find.CameraDriver == null) return;
             if (Current.ProgramState != ProgramState.Playing) return;
             if (Find.TickManager == null || Find.TickManager.TicksGame < 60) return;
+            if (shotCaptureLeft > 0) CaptureNextShot();
+            if (shotCheckFrame > 0 && Time.frameCount >= shotCheckFrame) CheckSwitchShots();
             if (Time.frameCount < nextFrame) return;
 
             try
@@ -369,6 +380,12 @@ namespace RimExodusBorderless
             panContinuityChecked = false;
             panSwitchIndex = -1;
             panStartMap = testNeighbor;
+            panStepFrame = -1;
+            panSwitchFrame = -1;
+            panVoidReported = false;
+            shotCaptureLeft = 0;
+            shotCheckFrame = -1;
+            shotPaths.Clear();
             BuildPanPath();
             if (panPath.Count < 2)
             {
@@ -382,6 +399,8 @@ namespace RimExodusBorderless
             ResetFocus(testNeighbor);
             // 先落镜头，再设置锚点；CameraRange 会把它夹到有效图并集（规则 2）。
             SetCamera(panPath[0]);
+            panStepFrame = Time.frameCount;
+            panStepNeighborPos = CameraPan.RootPosition(Find.CameraDriver);
             SetManualFocus(true);
             stage = Stage.PanObserve;
             ScheduleObserve(3);
@@ -400,6 +419,8 @@ namespace RimExodusBorderless
             }
 
             SetCamera(panPath[panIndex]);
+            panStepFrame = Time.frameCount;
+            panStepNeighborPos = CameraPan.RootPosition(Find.CameraDriver);
             stage = Stage.PanObserve;
             ScheduleObserve(1);
         }
@@ -415,6 +436,16 @@ namespace RimExodusBorderless
                     panSwitched = true;
                     panSwitchIndex = panIndex;
                     panSwitchPoint = actual;
+                    panSwitchFrame = Time.frameCount;
+                    if (RenderBackend.Native)
+                    {
+                        var delay = panStepFrame >= 0 ? panSwitchFrame - panStepFrame : -1;
+                        if (delay >= 0 && delay <= 2)
+                            Pass("focus-immediate " + testNeighbor.uniqueID + " delayFrames=" + delay);
+                        else
+                            Fail("focus-immediate " + testNeighbor.uniqueID + " delayFrames=" + delay);
+                        StartSwitchShots();
+                    }
                     // 切图当帧的镜头还被 FrameRepair 锁在旧图坐标系；等两帧恢复 postSwitch
                     // 后再做世界位置连续性回归，否则会拿旧图坐标误判。
                     NextFrame(2);
@@ -426,16 +457,20 @@ namespace RimExodusBorderless
                     panContinuityChecked = true;
                     if (SeamlessViewProjection.TryProject(testNeighbor, Vector3.zero, home, out var offset))
                     {
-                        var expectedHome = panLastNeighborPos + offset;
+                        var expectedHome = panStepNeighborPos + offset;
                         var jump = (actual - expectedHome).magnitude;
-                        if (jump > 8f)
+                        var maxJump = RenderBackend.Native ? 2f : 8f;
+                        if (jump > maxJump)
                         {
                             Fail("pan " + testNeighbor.uniqueID + " camera jumped on switch: neighborPos="
-                                 + V(panLastNeighborPos) + " expectedHome=" + V(expectedHome)
-                                 + " actual=" + V(actual) + " jump=" + jump.ToString("F1"));
+                                 + V(panStepNeighborPos) + " expectedHome=" + V(expectedHome)
+                                 + " actual=" + V(actual) + " jump=" + jump.ToString("F1")
+                                 + " max=" + maxJump.ToString("F1"));
                             FinishPanCase();
                             return;
                         }
+                        if (RenderBackend.Native)
+                            Pass("roundtrip " + testNeighbor.uniqueID + " A->B->A worldJump=" + jump.ToString("F2"));
                     }
                 }
 
@@ -481,7 +516,15 @@ namespace RimExodusBorderless
                 return;
             }
 
-            panLastNeighborPos = actual;
+            if (RenderBackend.Native && !panVoidReported
+                && !PositionOnLoadedMap(actual, current, 12f))
+            {
+                panVoidReported = true;
+                Fail("no-void pan " + testNeighbor.uniqueID + " step " + panIndex
+                     + " point=" + V(actual) + " (camera center not inside any loaded map)");
+            }
+
+            panStepNeighborPos = actual;
             panIndex++;
             if (panIndex >= panPath.Count)
             {
@@ -757,6 +800,129 @@ namespace RimExodusBorderless
                 stage = Stage.HoldObserve;
                 NextFrame(4);
             }
+        }
+
+        // ------------------------------------------------------------------ native 断言
+
+        private static void StartSwitchShots()
+        {
+            if (!RenderBackend.Native) return;
+            shotPaths.Clear();
+            shotCaptureLeft = 3;
+            shotCheckFrame = -1;
+            shotRetry = 0;
+        }
+
+        private static void CaptureNextShot()
+        {
+            try
+            {
+                var dir = Path.Combine(BaseDir, "rex-focus-shots");
+                Directory.CreateDirectory(dir);
+                var path = Path.Combine(dir, "switch_" + DateTime.Now.ToString("HHmmss_fff")
+                    + "_" + shotPaths.Count + ".png");
+                ScreenCapture.CaptureScreenshot(path, 1);
+                shotPaths.Add(path);
+                shotCaptureLeft--;
+                if (shotCaptureLeft <= 0) shotCheckFrame = Time.frameCount + 6;
+            }
+            catch (Exception ex)
+            {
+                shotCaptureLeft = 0;
+                Fail("no-black capture failed: " + ex.Message);
+            }
+        }
+
+        private static void CheckSwitchShots()
+        {
+            if (shotPaths.Count == 0)
+            {
+                shotCheckFrame = -1;
+                return;
+            }
+
+            var worst = 0f;
+            var missing = false;
+            for (var i = 0; i < shotPaths.Count; i++)
+            {
+                var path = shotPaths[i];
+                if (!File.Exists(path)) { missing = true; continue; }
+                Texture2D tex = null;
+                try
+                {
+                    tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                    tex.LoadImage(File.ReadAllBytes(path));
+                    var black = 0;
+                    var total = 0;
+                    const int cols = 32;
+                    const int rows = 18;
+                    for (var x = 0; x < cols; x++)
+                    {
+                        for (var y = 0; y < rows; y++)
+                        {
+                            var px = (int)((x + 0.5f) * tex.width / cols);
+                            var py = (int)((y + 0.5f) * tex.height / rows);
+                            var c = tex.GetPixel(px, py);
+                            total++;
+                            if ((c.r + c.g + c.b) / 3f < 0.04f) black++;
+                        }
+                    }
+                    if (total > 0) worst = Mathf.Max(worst, black / (float)total);
+                }
+                catch
+                {
+                    missing = true;
+                }
+                finally
+                {
+                    if (tex != null) UnityEngine.Object.Destroy(tex);
+                }
+            }
+
+            if (missing && shotRetry < 3)
+            {
+                shotRetry++;
+                shotCheckFrame = Time.frameCount + 3;
+                return;
+            }
+            shotCheckFrame = -1;
+            if (missing)
+            {
+                Fail("no-black screenshots missing");
+                return;
+            }
+            if (worst > 0.25f)
+                Fail("no-black worstBlackRatio=" + worst.ToString("F3"));
+            else
+                Pass("no-black worstBlackRatio=" + worst.ToString("F3"));
+        }
+
+        /// <summary>镜头中心（任意地图坐标）是否落在某张已加载地图的多边形内（允许 slack 格）。</summary>
+        private static bool PositionOnLoadedMap(Vector3 worldPos, Map from, float slack)
+        {
+            if (from == null || from.Disposed) return false;
+            for (var i = 0; i < Find.Maps.Count; i++)
+            {
+                var m = Find.Maps[i];
+                if (m == null || m.Disposed || m.IsPocketMap) continue;
+                if (!m.Tile.Valid) continue;
+                Vector3 local;
+                if (!SeamlessViewProjection.TryProject(from, worldPos, m, out local)) continue;
+                try
+                {
+                    var polygon = SeamlessPolygonGeometry.BuildPolygonVertices(m.Tile.tileId, m.Size.x);
+                    if (SeamlessPolygonGeometry.ContainsPointAt(polygon, local.x, local.z)
+                        || SeamlessPolygonGeometry.ContainsPointAt(polygon, local.x + slack, local.z)
+                        || SeamlessPolygonGeometry.ContainsPointAt(polygon, local.x - slack, local.z)
+                        || SeamlessPolygonGeometry.ContainsPointAt(polygon, local.x, local.z + slack)
+                        || SeamlessPolygonGeometry.ContainsPointAt(polygon, local.x, local.z - slack))
+                        return true;
+                }
+                catch
+                {
+                }
+            }
+            return false;
         }
 
         // ------------------------------------------------------------------ 收尾

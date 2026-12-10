@@ -59,7 +59,9 @@ namespace RimExodusBorderless
                                 && terr.defName != "RimExodus_Void";
 
             // 当前图这一格有实体 → 不接管。
-            if (currentIsReal && HasSpawnedThing(currentMap, cell)) return false;
+            // 2026-12-10：去掉 currentIsReal 前置——多边形外的 void 格里被画出来的石块（世界地表
+            // 物体不按多边形裁剪）同样要能点，否则“看得见点不到”。
+            if (HasSpawnedThing(currentMap, cell)) return false;
 
             var neighbors = SeamlessTileGraph.GetAllNeighbors(currentMap);
             if (neighbors == null || neighbors.Count == 0) return false;
@@ -74,6 +76,9 @@ namespace RimExodusBorderless
                 if (!n.map.Tile.Valid) continue;
                 try
                 {
+                    // 2026-12-10 撤回「统一成层感知多边形」：那会把邻图的覆盖范围外扩，
+                    // 让路由先命中下层图的空地/植物，反而点不到上层图的岩块（实测回归）。
+                    // 层感知多边形只用于渲染裁剪（RE 侧），归属仍用这份 layer=-1 的几何。
                     var polygon = SeamlessPolygonGeometry.BuildPolygonVertices(n.map.Tile.tileId, n.map.Size.x);
                     if (!SeamlessPolygonGeometry.ContainsPoint(polygon, n.map.Size.x, local)) continue;
                     if (!HasSpawnedThing(n.map, local)) continue;
@@ -81,13 +86,32 @@ namespace RimExodusBorderless
                     localCell = local;
                     return true;
                 }
-                catch
+                catch (System.Exception ex)
                 {
-                    return false;
+                    // 某张邻图的多边形建不出来时只跳过它，不能中止整个路由：
+                    // 否则后面的「方形内确有实体」兜底永远到不了（bug61 边缘石块点不到的路径）。
+                    Log.WarningOnce("[RimExodusBorderless] click route polygon failed for map "
+                        + n.map.uniqueID + ": " + ex.Message, n.map.uniqueID ^ 0x5ea1f14);
+                    continue;
                 }
             }
 
             if (currentIsReal) return false;
+
+            // 2026-12-10：多边形**外**、但方形内且这一格真有实体 → 也要能点。
+            // 接缝带/void 里的石块由邻图的 section 网格照常画出（不按多边形裁剪），
+            // 但按上面的多边形判定会被全部跳过 → 表现为“那里什么都没有”。
+            for (var i = neighbors.Count - 1; i >= 0; i--)
+            {
+                var n = neighbors[i];
+                if (n.map == null || n.map.Disposed) continue;
+                var local = cell - n.offset;
+                if (!local.InBounds(n.map)) continue;
+                if (!HasSpawnedThing(n.map, local)) continue;
+                map = n.map;
+                localCell = local;
+                return true;
+            }
 
             // 兜底：最上层邻图（不看实体），保持 2026-12-06 行为。
             for (var i = neighbors.Count - 1; i >= 0; i--)
@@ -105,9 +129,11 @@ namespace RimExodusBorderless
                     localCell = local;
                     return true;
                 }
-                catch
+                catch (System.Exception ex)
                 {
-                    return false;
+                    Log.WarningOnce("[RimExodusBorderless] click route fallback polygon failed for map "
+                        + n.map.uniqueID + ": " + ex.Message, n.map.uniqueID ^ 0x5ea1f15);
+                    continue;
                 }
             }
             return false;
@@ -202,6 +228,9 @@ namespace RimExodusBorderless
                     var t = list[i];
                     if (t == null || t.Destroyed || !t.Spawned) continue;
                     if (t.def != null && t.def.drawerType == DrawerType.None) continue;
+                    // 2026-12-10：只认“玩家能选中”的东西。接缝带里的 Filth_RubbleRock 之类
+                    // 不可选中物会挡住整个路由（bug61 边缘石块点不到的直接原因）。
+                    if (t.def != null && !t.def.selectable) continue;
                     return true;
                 }
                 return false;

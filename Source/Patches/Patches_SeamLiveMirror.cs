@@ -149,7 +149,7 @@ namespace RimExodusBorderless
                 try
                 {
                     if (File.Exists(Path.Combine(Path.GetTempPath(), "rex-vertexdump")))
-                        File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror-install.txt"),
+                        if (SeamLiveMirrorDiag.Enabled) File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror-install.txt"),
                             "terrain=1 roof=" + (roofOk ? 1 : 0) + " roofTargetFound=" + (roofTarget != null ? 1 : 0)
                             + " roofErr=" + (roofErr == string.Empty ? "none" : roofErr)
                             + " destroy=" + (destroyOk ? 1 : 0)
@@ -269,7 +269,7 @@ namespace RimExodusBorderless
                 roofCalls++;
                 try
                 {
-                    File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror.txt"),
+                    if (SeamLiveMirrorDiag.Enabled) File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror.txt"),
                         "roofCalled cell=" + c.x + "," + c.z + " def=" + (def?.defName ?? "null")
                         + " mirroring=" + (mirroring ? 1 : 0) + " active=" + (Active ? 1 : 0) + "\n");
                 }
@@ -322,7 +322,7 @@ namespace RimExodusBorderless
                         {
                             try
                             {
-                                File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror.txt"),
+                                if (SeamLiveMirrorDiag.Enabled) File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror.txt"),
                                     "roofWriteFailed map=" + other.uniqueID + " cell=" + local.x + "," + local.z
                                     + " err=" + ex.GetType().Name + ":" + ex.Message + "\n");
                             }
@@ -424,7 +424,7 @@ namespace RimExodusBorderless
                 {
                     try
                     {
-                        File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror.txt"),
+                        if (SeamLiveMirrorDiag.Enabled) File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror.txt"),
                             "thingMirrored def=" + __instance.def.defName + " cell=" + cell.x + "," + cell.z
                             + " total=" + thingsMirrored + "\n");
                     }
@@ -523,7 +523,7 @@ namespace RimExodusBorderless
                 {
                     try
                     {
-                        File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror.txt"),
+                        if (SeamLiveMirrorDiag.Enabled) File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror.txt"),
                             "rockMirrored cell=" + cell.x + "," + cell.z + " def=" + def.defName
                             + " total=" + rockMirrored + "\n");
                     }
@@ -605,7 +605,7 @@ namespace RimExodusBorderless
             try
             {
                 if (!File.Exists(Path.Combine(Path.GetTempPath(), "rex-vertexdump"))) return;
-                File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror.txt"),
+                if (SeamLiveMirrorDiag.Enabled) File.AppendAllText(Path.Combine(Path.GetTempPath(), "rex-livemirror.txt"),
                     "map=" + map.uniqueID + " cell=" + cell.x + "," + cell.z + " def=" + def.defName
                     + " totalMirrored=" + mirrored + "\n");
             }

@@ -100,6 +100,8 @@ namespace RimExodusBorderless
             {
                 var map = maps[i];
                 if (map == null || map.Disposed || map.IsPocketMap) continue;
+                // 只给有效地图（家园 / 有玩家 pawn）铺环；焦点切换、平移、点进无人邻图
+                // 都只是看，不得触发世界生成（bug60，用户 2026-12-09 明确）。
                 if (!IsEffectiveMap(map)) continue;
 
                 var tile = map.Tile;
@@ -125,8 +127,19 @@ namespace RimExodusBorderless
                             if (!target.Valid || !ringSeen.Add(target.tileId)) continue;
                             ringNext.Add(target);
 
-                            // 世界层已有对象（派系基地/任务地点/营地/休眠图/封存前哨）：不生成、不唤醒。
-                            if (Find.World.worldObjects.MapParentAt(target) != null) continue;
+                            // 世界层已有对象：派系基地/任务地点/营地/休眠图/封存前哨默认不生成。
+                            // 例外：密封的无缝前哨（MapParent_SeamlessTile 且 Map==null、preserveRecord!=null）
+                            // 在焦点邻圈里要重新生成——否则切到它旁边时这一格直接是黑/空（bug52/54）。
+                            var parentAt = Find.World.worldObjects.MapParentAt(target);
+                            var restoreSealed = false;
+                            if (parentAt != null)
+                            {
+                                if (!(parentAt is MapParent_SeamlessTile sealedTile)
+                                    || sealedTile.Map != null
+                                    || sealedTile.preserveRecord == null
+                                    || sealedTile.Destroyed) continue;
+                                restoreSealed = true;
+                            }
 
                             // 逐圈推进：目标必须已经贴着某张已加载地图，接缝混合才有参考邻图。
                             if (!HasLoadedWorldNeighbor(target)) continue;
@@ -138,6 +151,9 @@ namespace RimExodusBorderless
                             nextAttemptTick[key] = now + RetryIntervalTicks;
                             SeamlessTilePreloader.QueuePreload(map, target.tileId);
                             queued++;
+                            if (restoreSealed)
+                                Log.Message("[RimExodus.Borderless] auto neighbor: restoring sealed seamless tile "
+                                            + target.tileId + " next to focus map " + map.uniqueID);
                         }
                     }
 

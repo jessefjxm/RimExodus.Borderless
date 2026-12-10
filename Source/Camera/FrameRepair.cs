@@ -42,6 +42,12 @@ namespace RimExodusBorderless
             (BorderlessMod.Settings == null || BorderlessMod.Settings.repairMidFrameSwitch)
             && !File.Exists(Path.Combine(Path.GetTempPath(), "frame-repair-off"));
 
+        /// <summary>native 下 FrameRepair 只做诊断；legacy 下按 RepairOn 决定是否修帧。</summary>
+        internal static bool BeforePlansActive => RenderBackend.Native || RepairOn;
+
+        /// <summary>帧末诊断是否需要跑；native 生产路径不再每帧做 legacy 诊断（dev 探针单独记录）。</summary>
+        internal static bool DiagnosticsActive => !RenderBackend.Native && RepairOn;
+
         /// <summary>覆盖判定与绘制裁切之间的余量（格）：与 `CameraRange` 同口径。</summary>
         private const float CoverInset = 2f;
 
@@ -116,6 +122,7 @@ namespace RimExodusBorderless
         /// </summary>
         internal static void RecollectPlansForFocusSwitch()
         {
+            if (RenderBackend.Native) return; // native 计划由 REF 在下一帧 BeginFrame 统一收
             if (!RepairOn || !SeamlessNativeRendering.Enabled) return;
             if (Current.Game == null || Find.CurrentMap == null) return;
             var ok = TryRecollectPlans();
@@ -173,7 +180,7 @@ namespace RimExodusBorderless
             selfDrawn.Clear();
             FrameProbe.ResetFrameMeshCount();
             frameStarted = Time.frameCount;
-            ValidateFocusSwitch();
+            if (!RenderBackend.Native) ValidateFocusSwitch();
             var current = Find.CurrentMap;
             VisibleRingGuard.PrewarmApproach();
             // 邻圈休眠补洞（2026-11-30）：休眠图不会被画。切图时立即补，平时每 60 帧兜一次底。
@@ -329,6 +336,10 @@ namespace RimExodusBorderless
         /// <summary>绘制判定专用：`Map.MapUpdate` 里那句 `Find.CurrentMap == this` 用这张图。</summary>
         internal static Map CurrentMapForDraw()
         {
+            // native：REF 的 MapRenderScope 会在每张图的 MapUpdate 里把 Find.CurrentMap getter
+            // 临时指向 plan.Source，让邻图也画自己。这里必须原样返回这个 getter 的值，
+            // 不能再拿 legacy 的 compositeHost 去判“谁是这一帧的宿主”。
+            if (RenderBackend.Native) return Find.CurrentMap;
             if (Settings != null && !Settings.repairMidFrameSwitch) return Find.CurrentMap;
             if (compositeHost != null && compositeHostFrame == Time.frameCount && !compositeHost.Disposed)
                 return compositeHost;
@@ -339,6 +350,13 @@ namespace RimExodusBorderless
         internal static void NoteComponentDraw(Map map)
         {
             if (map == null || map.Disposed) return;
+            if (RenderBackend.Native)
+            {
+                // native：MapRenderScope 内 Find.CurrentMap 就等于 map，不能再用它判“宿主”。
+                // 这里只记录“这张图真的走到了 component draw”，供诊断对照。
+                drawnNeighbors.Add(map);
+                return;
+            }
             var current = Find.CurrentMap;
             if (current == null) return;
             if (map == current)
@@ -395,6 +413,22 @@ namespace RimExodusBorderless
             }
         }
 
+        private static int lastNativeCoverageLog = -1000;
+
+        /// <summary>native 只读诊断：当前图必须有一份渲染计划；邻居由 CollectViews 按视区正常裁剪。</summary>
+        private static void CheckNativeCurrentView()
+        {
+            var current = Find.CurrentMap;
+            if (current == null || current.Disposed) return;
+            if (Time.frameCount - lastNativeCoverageLog < 120) return;
+            var views = ViewsForProbe();
+            if (views == null) return;
+            if (views.Contains(current)) return;
+            lastNativeCoverageLog = Time.frameCount;
+            Log.Message("[RimExodus.Borderless] native coverage miss: current map " + current.uniqueID
+                + " has no render view (views=" + views.Count + " frame=" + Time.frameCount + ")");
+        }
+
         private static bool lastFrameRenderable = true;
         private static float lastFrameRealtime = -1f;
 
@@ -445,6 +479,16 @@ namespace RimExodusBorderless
         {
             if (Current.Game == null || Find.World == null) return;
             CheckFrameRenderable();
+            if (RenderBackend.Native)
+            {
+                // native：只做只读诊断。计划/宿主/相机归 REF，不能在这里重收集或对照全量邻居
+                // （CollectViews 会正常裁掉视区外邻图，全量对照必然误报）。
+                CheckNativeCurrentView();
+                FrameProbe.Tick();
+                FrameProbe.CheckBlackFrame();
+                ApplyQueuedSleeps();
+                return;
+            }
             CheckRefCoverage();
             FrameProbe.Tick();
             FrameProbe.CheckBlackFrame();
@@ -490,6 +534,7 @@ namespace RimExodusBorderless
         /// </summary>
         internal static void AlignCameraWithComposite()
         {
+            if (RenderBackend.Native) return; // 帧相机由 REF MapRenderFrameCoordinator 负责
             if (Settings != null && !Settings.repairMidFrameSwitch) return;
             // 连续过缝由 CameraFocusFollow 自己保持世界位置：不能再锁旧帧，否则镜头会晚一帧/被夹到目标图边缘。
             if (focusTargetCameraSet) return;
@@ -537,6 +582,13 @@ namespace RimExodusBorderless
         /// </summary>
         internal static void RestoreAlignedCameraIfPending()
         {
+            if (RenderBackend.Native)
+            {
+                // native 不需要 legacy 的“旧图锁帧/恢复”；清掉状态，避免下一次切到 legacy 时误用。
+                camAligned = false;
+                focusTargetCameraSet = false;
+                return;
+            }
             if (!camAligned && !focusTargetCameraSet) return;
             camAligned = false;
             // 恢复新图镜头后，旧 compositeHost 可能还会让 AlignCameraWithComposite 在后续帧
@@ -567,6 +619,14 @@ namespace RimExodusBorderless
             if (Current.Game == null) return;
             var current = Find.CurrentMap;
             if (current == null || current.Disposed) { plansHost = null; return; }
+            if (RenderBackend.Native)
+            {
+                // native：帧宿主、计划、相机都由 REF 负责。这里只同步诊断字段，
+                // 绝不 BeginFrame / 旧帧对齐（那会在帧中重置 REF 的计划与相机事务）。
+                plansHost = current;
+                plansEpoch = DormancyEpoch.Value;
+                return;
+            }
             if (Time.frameCount == repairedFrame) return; // 本帧已经补过一次
 
             AlignCameraWithComposite(); // legacy / native 都要（镜头坐标系与这一帧画面必须一致）
@@ -718,6 +778,7 @@ namespace RimExodusBorderless
 
         private static void ValidateFocusSwitch()
         {
+            if (RenderBackend.Native) return; // native 焦点/帧事务不经过 legacy 覆盖兜底
             // 帧中切图后，AlignCameraWithComposite 会把镜头临时放回旧图坐标系；这时当前图与镜头
             // 坐标系本来就不同，不能拿它做“新图视野覆盖”判定，否则会把镜头甩到记忆位置
             // （2026-12-08 bug41：连续横移过缝时突然跳到出生图右上）。等下一帧恢复镜头后再验。
@@ -928,7 +989,7 @@ namespace RimExodusBorderless
     internal static class Patch_UpdatePlay_FrameRepair
     {
         [HarmonyPriority(Priority.First)]
-        private static void Prefix() { if (FrameRepair.RepairOn) FrameRepair.BeforePlans(); }
+        private static void Prefix() { if (FrameRepair.BeforePlansActive) FrameRepair.BeforePlans(); }
     }
 
     /// <summary>
@@ -944,7 +1005,7 @@ namespace RimExodusBorderless
 
         private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
         {
-            if (!FrameRepair.RepairOn) return instructions;
+            if (!FrameRepair.RepairOn || RenderBackend.Native) return instructions;
             var getter = AccessTools.PropertyGetter(typeof(Find), nameof(Find.CurrentMap));
             var list = new List<CodeInstruction>(instructions);
             if (getter == null || replaceWith == null) return list;
@@ -971,21 +1032,21 @@ namespace RimExodusBorderless
     [HarmonyPatch(typeof(Map), nameof(Map.MapUpdate))]
     internal static class Patch_MapUpdate_SelfDraw
     {
-        private static void Postfix(Map __instance) { if (FrameRepair.RepairOn) FrameRepair.NoteSelfDrawn(__instance); }
+        private static void Postfix(Map __instance) { if (FrameRepair.DiagnosticsActive) FrameRepair.NoteSelfDrawn(__instance); }
     }
 
     /// <summary>记录"这一帧有哪些邻图真的走到了渲染回调"（诊断用，不改行为）。</summary>
     [HarmonyPatch(typeof(SeamlessTileRenderer), nameof(SeamlessTileRenderer.MapComponentDraw))]
     internal static class Patch_RenderCoverage
     {
-        private static void Prefix(SeamlessTileRenderer __instance) { if (FrameRepair.RepairOn) FrameRepair.NoteComponentDraw(__instance.map); }
+        private static void Prefix(SeamlessTileRenderer __instance) { if (FrameRepair.DiagnosticsActive) FrameRepair.NoteComponentDraw(__instance.map); }
     }
 
     /// <summary>帧末对照"应该画的邻图"与"真的画了的邻图"；只在丢图时打一行。</summary>
     [HarmonyPatch(typeof(Game), nameof(Game.UpdatePlay))]
     internal static class Patch_UpdatePlay_RenderCoverage
     {
-        private static void Postfix() { if (FrameRepair.RepairOn) FrameRepair.EndFrameCollect(); }
+        private static void Postfix() { if (FrameRepair.DiagnosticsActive) FrameRepair.EndFrameCollect(); }
     }
 
     /// <summary>
@@ -995,7 +1056,7 @@ namespace RimExodusBorderless
     internal static class Patch_MapUpdate_PlansGuard
     {
         [HarmonyPriority(Priority.First)]
-        private static void Prefix() { if (FrameRepair.RepairOn) FrameRepair.RecollectIfHostChanged(); }
+        private static void Prefix() { if (FrameRepair.RepairOn && !RenderBackend.Native) FrameRepair.RecollectIfHostChanged(); }
     }
 }
 

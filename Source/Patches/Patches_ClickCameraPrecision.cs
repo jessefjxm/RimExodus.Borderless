@@ -31,7 +31,7 @@ namespace RimExodusBorderless
             if (thing == null || current == null) return;
             var target = thing.MapHeld;
             if (target == null || target == current) return;
-            if (!SeamlessViewProjection.TryProject(target, Vector3.zero, current, out var offset)) return;
+            if (!SeamlessViewProjection.TryProjectView(target, Vector3.zero, current, out var offset)) return;
             var driver = Find.CameraDriver;
             if (driver == null) return;
 
@@ -39,6 +39,10 @@ namespace RimExodusBorderless
             floatCamSize = driver.RootSize;
             crossMapOffset = offset;
             active = true;
+            // 点击当帧 manualFocus 还没建立，先给范围夹取一个免夹窗口；下一帧起由 ManualFocus 接管。
+            CameraRange.SuppressClampFor(120);
+            // 告诉焦点 owner：这次 CurrentMap 变化是玩家点击，不是 pawn 过缝/自动跟随。
+            CameraFocusFollow.NoteManualClickSwitch();
         }
 
         /// <summary>挂在 RimExodus 的 Postfix 上：保证在它用取整位置覆盖完之后再写小数位置。</summary>
@@ -52,10 +56,15 @@ namespace RimExodusBorderless
                 var driver = Find.CameraDriver;
                 if (driver == null || !CameraPan.Ready) return;
                 var targetPos = floatCamPos - crossMapOffset;
-                driver.SetRootPosAndSize(new Vector3(targetPos.x, 0f, targetPos.z), floatCamSize);
-                CameraPan.ApplyToTransform(driver);
-                CameraPan.InvalidateViewRect();
-
+                // native 的相机事务归 REF；这里只把 targetPos 的**小数**写回，绝不夹取/移动
+                // 到地图里。root 保持切图前的世界位置，视野越出地图由渲染补画负责。
+                if (RenderBackend.Native)
+                {
+                    driver.SetRootPosAndSize(new Vector3(targetPos.x, 0f, targetPos.z), floatCamSize);
+                    CameraPan.ApplyToTransform(driver);
+                    CameraPan.InvalidateViewRect();
+                    return;
+                }
                 // 点击发生在 OnGUI，帧内切图时这一帧的合成还是旧图坐标系；FrameRepair 原先要等
                 // 下一帧 Map.MapUpdate 才对齐镜头，黑屏已经发生了。这里立刻把镜头按旧图落位，
                 // 下一帧 CameraDriver.Update 再恢复 targetPos（2026-12-08 bug40）。

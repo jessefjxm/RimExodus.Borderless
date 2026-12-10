@@ -37,6 +37,14 @@ namespace RimExodusBorderless
         private static int cachedFrame = -1;
         private static bool valid;
 
+        /// <summary>点击跨图后短暂免夹窗口（帧号）；避免点击当帧 manualFocus 还未建立时被夹回旧图。</summary>
+        internal static int SuppressClampUntilFrame = -1;
+
+        internal static void SuppressClampFor(int frames)
+        {
+            SuppressClampUntilFrame = Time.frameCount + Mathf.Max(1, frames);
+        }
+
         /// <summary>验收开关：`-borderlesslog` 时打诊断日志（正常游玩零日志）。</summary>
         internal static readonly bool ProbeEnabled = GenCommandLine.CommandLineArgPassed("-borderlesslog");
 
@@ -133,6 +141,10 @@ namespace RimExodusBorderless
         internal static bool TryClampIntoUnion(Vector3 pos, out Vector3 clamped)
         {
             clamped = pos;
+            // 玩家点击切进邻图的那一帧，CameraFocusFollow 的 manualFocus 还没在 Tick 里建立；
+            // 先按点击建立的窗口放过，避免当帧把正确的 (171,232) 夹回旧图。之后由
+            // ManualFocus 继续压制，直到玩家把镜头移出被点中的图。
+            if (Time.frameCount <= SuppressClampUntilFrame || CameraFocusFollow.ManualFocus) return false;
             Ensure(Find.CurrentMap);
             if (!valid || rects.Count == 0) return false;
             for (var i = 0; i < rects.Count; i++)
@@ -181,7 +193,7 @@ namespace RimExodusBorderless
                 if (m == null || m.Disposed || m.IsPocketMap || m == host) continue;
                 if (!BorderlessAutoNeighborLoader.IsEffectiveMap(m)) continue;
                 if (!m.Tile.Valid || m.Tile.Layer != host.Tile.Layer) continue;
-                if (!SeamlessViewProjection.TryProject(m, Vector3.zero, host, out var offset)) continue;
+                if (!SeamlessViewProjection.TryProjectView(m, Vector3.zero, host, out var offset)) continue;
                 if (!MapPolygonContains(m, pos.x - offset.x, pos.z - offset.z)) continue;
                 target = m;
                 return true;
@@ -237,7 +249,7 @@ namespace RimExodusBorderless
                 float ox = 0f, oz = 0f;
                 if (m != host)
                 {
-                    if (!SeamlessViewProjection.TryProject(m, Vector3.zero, host, out var off)) continue;
+                    if (!SeamlessViewProjection.TryProjectView(m, Vector3.zero, host, out var off)) continue;
                     ox = off.x;
                     oz = off.z;
                 }

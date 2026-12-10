@@ -54,7 +54,8 @@ namespace RimExodusBorderless
                         || name == "Dialog_NodeTree" || name == "Dialog_NodeTreeWithFactionInfo"
                         || name == "Dialog_MessageBox" || name == "Dialog_ChooseMemes"
                         || name == "Dialog_ChooseIdeoSymbols"
-                        || name.StartsWith("Page_", StringComparison.Ordinal))
+                        || name.StartsWith("Page_", StringComparison.Ordinal)
+                        || name.StartsWith("EditWindow_Log", StringComparison.Ordinal))
                         scratch.Add(window);
                 }
 
