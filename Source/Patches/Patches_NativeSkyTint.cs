@@ -12,11 +12,13 @@ namespace RimExodusBorderless
     ///
     /// 2026-12-12 从 RE 移回 Borderless。只走原版方法，不依赖 RE 的 native 内部类。
     /// </summary>
+    [StaticConstructorOnStartup]
     [HarmonyPatch(typeof(MapComponentUtility), nameof(MapComponentUtility.MapComponentOnDraw))]
     internal static class Patch_NativeSkyTint
     {
         private static int lastSubmitFrame = -1;
         private static Material tintMaterial;
+        private static bool announced;
 
         private static void Postfix(Map map)
         {
@@ -26,6 +28,12 @@ namespace RimExodusBorderless
             if (host == null || host.Disposed) return;
             if (Time.frameCount == lastSubmitFrame) return;
             if (!NativeSkyMesh.Build(host)) return;
+
+            if (!announced)
+            {
+                announced = true;
+                Log.Message("[RimExodus.Borderless] native sky tint active: full-view grid submitted.");
+            }
 
             lastSubmitFrame = Time.frameCount;
             if (tintMaterial == null)

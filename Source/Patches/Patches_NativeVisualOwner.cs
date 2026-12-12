@@ -25,6 +25,7 @@ namespace RimExodusBorderless
             AccessTools.FieldRefAccess<MapDrawLayer, List<LayerSubMesh>>("subMeshes");
 
         private static Material glowMaterial;
+        private static bool announced;
 
         private static Material GlowMaterial
         {
@@ -51,6 +52,11 @@ namespace RimExodusBorderless
             // 天色由一张全视野网格统一提供；所有地图的光照叠加层只保留 glow/roof。
             if (__instance is MapDrawLayer_ExteriorLightingOverlay) return false;
             if (!(__instance is SectionLayer_LightingOverlay)) return true;
+            if (!announced)
+            {
+                announced = true;
+                Log.Message("[RimExodus.Borderless] native visual owner active: host lighting kept, neighbour glow-only.");
+            }
 
             var subs = subMeshesRef(__instance);
             var glow = GlowMaterial;
