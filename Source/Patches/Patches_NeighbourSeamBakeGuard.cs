@@ -23,6 +23,7 @@ namespace RimExodusBorderless
     internal static class Patches_NeighbourSeamBakeGuard
     {
         internal const string OffSwitch = "rex-no-neighbour-bake";
+        private static bool announcedSkip;
         private static readonly AccessTools.FieldRef<MapDrawLayer, Map> mapRef =
             AccessTools.FieldRefAccess<MapDrawLayer, Map>("map");
 
@@ -63,6 +64,11 @@ namespace RimExodusBorderless
                 if (host == null || host.Disposed) return true;
                 if (map == host) return true;              // 当前图照常垫底
                 if (__args != null && __args.Length > 1) __args[1] = null;   // out 状态置空
+                if (!announcedSkip)
+                {
+                    announcedSkip = true;
+                    Log.Message("[RimExodus.Borderless] neighbour seam-bake skip active: map=" + map.uniqueID + " host=" + host.uniqueID);
+                }
                 return false;                              // 邻图跳过垫底
             }
             catch
