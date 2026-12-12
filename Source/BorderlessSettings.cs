@@ -106,11 +106,13 @@ namespace RimExodusBorderless
 
         /// <summary>
         /// **实验（默认关）**：世界坐标确定性的高度/肥力生成（2026-12-06）。
+        /// 2026-12-12 用户定：这类“一致性”开关会改掉原版生成结果（高度/肥力/贴片/岩石/Rand 序列），
+        /// 和同种子原版地图不一致；**默认关**，只在需要跨图接缝一致时手动开。
         /// 原版每张图用随机 Perlin 参数、按本地坐标采样；开启后所有无缝图共用一套固定参数、
         /// 按 `本地格 + tileOrigin` 的世界坐标采样，重叠区的地形/岩体形状天然对齐。
         /// 只影响开启后**新生成**的地块图；岩石类型、玩家修改仍按各自地图独立。
         /// </summary>
-        public bool deterministicWorldGen = true;
+        public bool deterministicWorldGen = false;
 
         /// <summary>
         /// 自动加载环数（2026-11-30，默认 1，范围 0–5）。0 = 不预生成（纯主 mod 行为）；
@@ -187,12 +189,14 @@ namespace RimExodusBorderless
         public bool vertexPatch = true;
 
         /// <summary>
-        /// 全球海岸线（2026-12-08，默认开）：`CoastalEdgeFill` 原实现每张图各随机一组 Perlin 种子、
+        /// 全球海岸线（2026-12-08；**2026-12-12 起默认关**，同“一致性”开关：会改海岸位移噪声的种子/坐标，
+        /// 与同种子原版地图不一致；需要接缝海岸对齐时手动开）。
+        /// `CoastalEdgeFill` 原实现每张图各随机一组 Perlin 种子、
         /// 按**本地坐标**采样，相邻两图的海岸位移各自独立（±10 格），接缝带抄不回来 → 带边界处断裂。
         /// 开启后用**世界种子派生**的种子 + **世界坐标**（本地格 + tileOrigin）采样，两图在同一世界
         /// 位置取到同一噪声值。只影响**之后新生成**的地图。
         /// </summary>
-        public bool deterministicCoast = true;
+        public bool deterministicCoast = false;
 
         /// <summary>
         /// 接缝运行时镜像（2026-12-08）：把接缝带里的地形改动按 offset 复制到覆盖同一世界格的其它图，
@@ -232,9 +236,9 @@ namespace RimExodusBorderless
             Scribe_Values.Look(ref skipSpecialTreesOnSeamlessMaps, "skipSpecialTreesOnSeamlessMaps", true);
             Scribe_Values.Look(ref neighborSectionBudget, "neighborSectionBudget", true);
             Scribe_Values.Look(ref neighborSectionBudgetPerFrame, "neighborSectionBudgetPerFrame", 6);
-            Scribe_Values.Look(ref deterministicWorldGen, "deterministicWorldGen", true);
+            Scribe_Values.Look(ref deterministicWorldGen, "deterministicWorldGen", false);
             Scribe_Values.Look(ref vertexPatch, "vertexPatch", true);
-            Scribe_Values.Look(ref deterministicCoast, "deterministicCoast", true);
+            Scribe_Values.Look(ref deterministicCoast, "deterministicCoast", false);
             Scribe_Values.Look(ref seamLiveMirror, "seamLiveMirror", true);
             Scribe_Values.Look(ref seamShadowReadOnly, "seamShadowReadOnly", true);
             autoLoadRing = autoLoadRing < 0 ? 0 : (autoLoadRing > 5 ? 5 : autoLoadRing);
