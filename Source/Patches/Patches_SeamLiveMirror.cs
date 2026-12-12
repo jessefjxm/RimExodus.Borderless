@@ -4,6 +4,7 @@ using System.IO;
 using HarmonyLib;
 using RimExodus;
 using RimWorld;
+using UnityEngine;
 using Verse;
 
 namespace RimExodusBorderless
@@ -229,6 +230,16 @@ namespace RimExodusBorderless
                             offsetCache[key] = new IntVec3(int.MinValue, 0, 0); // 缓存"不相邻"
                             continue;
                         }
+                        if (!OffsetIsSane(map, other, offset))
+                        {
+                            // 2026-12-12：偏移算出来必须等于「两图世界原点差」，否则说明
+                            // VertexPatch.TryComputeOffset 的边索引用到了非共享边（两张六边形同形时
+                            // 会算出 (0,0)），照写就会把 A 的地形按同一局部坐标搬进 B
+                            // ——实测表现是出生图里出现"硬切直角"的同坐标地形条带。
+                            WarnOffsetOnce(map, other, offset);
+                            offsetCache[key] = new IntVec3(int.MinValue, 0, 0);
+                            continue;
+                        }
                         offsetCache[key] = offset;
                     }
                     if (offset.x == int.MinValue) continue;
@@ -256,9 +267,61 @@ namespace RimExodusBorderless
             }
         }
 
+        /// <summary>
+        /// 该图在世界坐标系里的原点（RE 的 tileOrigin；家园/普通图为 (0,0)）。
+        /// </summary>
+        private static Vector2 OriginOf(Map map)
+        {
+            try
+            {
+                if (map != null && map.Parent is MapParent_SeamlessTile parent) return parent.tileOrigin;
+            }
+            catch
+            {
+            }
+            return Vector2.zero;
+        }
+
+        /// <summary>
+        /// 偏移合理性（2026-12-12）：必须等于「对方原点 − 本源原点」（±1 格），且不能塌到原点附近
+        /// （真邻居至少隔数十格）。`VertexPatch.TryComputeOffset` 用「共享边中点差」算偏移，而本世界
+        /// 实测 7 张图的本地六边形同形同朝向——一旦相邻两图把对方放在同一个邻居索引上，两条中线
+        /// 中点相同就会算出 (0,0)，照写就是把 A 的地形按同一局部坐标搬进 B（出生图里"硬切直角"条带）。
+        /// 这里做一道对账，宁可少同步，不可把数据搬到错误格子。
+        /// </summary>
+        private static bool OffsetIsSane(Map source, Map target, IntVec3 offset)
+        {
+            var a = OriginOf(source);
+            var b = OriginOf(target);
+            var dx = Mathf.RoundToInt(b.x - a.x);
+            var dz = Mathf.RoundToInt(b.y - a.y);
+            if (Mathf.Abs(offset.x - dx) > 1 || Mathf.Abs(offset.z - dz) > 1) return false;
+            if (Mathf.Abs(offset.x) < 8 && Mathf.Abs(offset.z) < 8) return false;
+            return true;
+        }
+
+        private static readonly HashSet<long> offsetWarned = new HashSet<long>();
+
+        private static void WarnOffsetOnce(Map source, Map target, IntVec3 offset)
+        {
+            try
+            {
+                var key = ((long)source.uniqueID << 32) | (uint)target.uniqueID;
+                if (!offsetWarned.Add(key)) return;
+                var a = OriginOf(source);
+                var b = OriginOf(target);
+                Log.Warning("[RimExodus.Borderless] seam live mirror: rejected insane offset "
+                            + offset + " for map " + source.uniqueID + "->" + target.uniqueID
+                            + " (origin delta " + (b.x - a.x).ToString("0") + "," + (b.y - a.y).ToString("0")
+                            + "); terrain mirror skipped for this pair.");
+            }
+            catch
+            {
+            }
+        }
+
         private static readonly AccessTools.FieldRef<RoofGrid, Map> mapOfRoofGrid =
             AccessTools.FieldRefAccess<RoofGrid, Map>("map");
-
         /// <summary>屋顶同款镜像（玩家盖/拆屋顶时两侧一致）。</summary>
         private static int roofCalls;
 
