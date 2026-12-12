@@ -76,6 +76,7 @@ namespace RimExodusBorderless
             RegisterManualPatches(harmony);
             // 2026-12-13：单图（无加载邻图）时禁用 RE 的 seam-gap 垫底，避免全景下露出假地形环。
             SeamGapFillGate.Install(harmony);
+            ViewProjectionOrigin.Install(harmony);
             Patches_NeighbourSeamBakeGuard.Install(harmony);
             // native 下让出 RE 的焦点/范围 owner（装机版没有这些类型时只是日志）。
             NativeOwnerCompat.Install(harmony);
