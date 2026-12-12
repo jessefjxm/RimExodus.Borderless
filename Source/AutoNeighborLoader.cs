@@ -119,6 +119,11 @@ namespace RimExodusBorderless
                     for (var f = 0; f < ringFrontier.Count && queued < MaxQueuePerPass; f++)
                     {
                         var from = ringFrontier[f];
+                        // bug81 附带（2026-12-11）：源图必须是**与目标真正相邻**的那张图。
+                        // 旧代码对所有环都拿有效图当源；ring>=2 时源与目标不相邻，
+                        // GenerateTileMap 里 TryOffset 直接失败、静默不生成（只入队不出图）。
+                        var fromMap = Find.World.worldObjects.MapParentAt(from)?.Map;
+                        if (fromMap == null || fromMap.Disposed) continue;
                         ringNeighbors.Clear();
                         Find.WorldGrid.GetTileNeighbors(from, ringNeighbors);
                         for (var j = 0; j < ringNeighbors.Count && queued < MaxQueuePerPass; j++)
@@ -144,16 +149,16 @@ namespace RimExodusBorderless
                             // 逐圈推进：目标必须已经贴着某张已加载地图，接缝混合才有参考邻图。
                             if (!HasLoadedWorldNeighbor(target)) continue;
 
-                            // 退避键用"源有效图 + 目标地块"：同一张空白地块不会被多张源图重复排队。
-                            var key = ((long)tile.tileId << 32) | (uint)target.tileId;
+                            // 退避键用"源地块 + 目标地块"：同一张空白地块不会被多个源重复排队。
+                            var key = ((long)from.tileId << 32) | (uint)target.tileId;
                             if (nextAttemptTick.TryGetValue(key, out var retryAt) && now < retryAt) continue;
 
                             nextAttemptTick[key] = now + RetryIntervalTicks;
-                            SeamlessTilePreloader.QueuePreload(map, target.tileId);
+                            SeamlessTilePreloader.QueuePreload(fromMap, target.tileId);
                             queued++;
                             if (restoreSealed)
                                 Log.Message("[RimExodus.Borderless] auto neighbor: restoring sealed seamless tile "
-                                            + target.tileId + " next to focus map " + map.uniqueID);
+                                            + target.tileId + " next to map " + fromMap.uniqueID);
                         }
                     }
 
@@ -193,11 +198,32 @@ namespace RimExodusBorderless
         internal static bool IsEffectiveMap(Map map)
         {
             if (map == null || map.Disposed) return false;
+            // 2026-12-12：地图正在生成/拆除期间（`DeinitAndRemoveMap` + `GenerateMap`），
+            // `MapPawns` 的懒初始化集合可能正处于半更新状态；此时读 `SpawnedPawnsInFaction`
+            // 会踩 .NET 的 "non-concurrent collections must have exclusive access ... corrupted"
+            // （实测：重生成地图时 CameraDriver.Update / FrameRepair 每帧抛，游戏卡在异常循环）。
+            // 生成窗口内直接当"无效图"，等生成收尾；异常也只影响这一帧。
+            try
+            {
+                if (MapGenerator.mapBeingGenerated != null && MapGenerator.mapBeingGenerated != map)
+                    return false;
+            }
+            catch
+            {
+            }
+
             if (map.IsPlayerHome) return true;
             var player = Faction.OfPlayerSilentFail;
             if (player == null || map.mapPawns == null) return false;
-            var pawns = map.mapPawns.SpawnedPawnsInFaction(player);
-            return pawns != null && pawns.Count > 0;
+            try
+            {
+                var pawns = map.mapPawns.SpawnedPawnsInFaction(player);
+                return pawns != null && pawns.Count > 0;
+            }
+            catch (System.InvalidOperationException)
+            {
+                return false;
+            }
         }
     }
 }

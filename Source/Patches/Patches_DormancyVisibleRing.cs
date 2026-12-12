@@ -61,6 +61,33 @@ namespace RimExodusBorderless
         internal static void EnsureRingAwake(Map current)
         {
             if (!Enabled || current == null || current.Disposed) return;
+
+            // bug80（2026-12-11，用户定案）：加载圈只跟**有效图**走。
+            // 手动点进无人邻图时镜头本身没动（世界位置连续），决定镜头活动范围的仍是
+            // "上一个有效图"；这里用镜头中心把 current 解析回那张有效图再唤醒。
+            // 解析不出来的话什么都不唤醒——绝不把加载圈挪到被点中的无效图上
+            // （否则出生点外的邻圈会被叫醒，玩家能顺着它把镜头推出已加载范围）。
+#if RIMEXODUS_DEV_PROBES
+            var requested = current;
+#endif
+            if (!BorderlessAutoNeighborLoader.IsEffectiveMap(current))
+            {
+                var driver = Find.CameraDriver;
+                if (driver == null
+                    || !CameraRange.TryFindValidMapAt(CameraPan.RootPosition(driver), current, out var rangeOwner)
+                    || rangeOwner == null || rangeOwner.Disposed)
+                {
+#if RIMEXODUS_DEV_PROBES
+                    DevRingLog(requested, null);
+#endif
+                    return;
+                }
+                current = rangeOwner;
+            }
+#if RIMEXODUS_DEV_PROBES
+            DevRingLog(requested, current);
+#endif
+
             try
             {
                 var currentTile = current.Tile;
@@ -90,6 +117,40 @@ namespace RimExodusBorderless
         }
 
         private static int lastRingEnsureFrame = -10000;
+
+#if RIMEXODUS_DEV_PROBES
+        /// <summary>dev-only（`%TEMP%\rex-ring` 门控）：记录每次 ring 唤醒请求的"请求图 → 解析后的有效图"
+        /// 以及解析结果那一圈邻居的休眠状态，用来验收 bug80。</summary>
+        private static void DevRingLog(Map requested, Map resolved)
+        {
+            try
+            {
+                var dir = System.IO.Path.GetTempPath();
+                if (!System.IO.File.Exists(System.IO.Path.Combine(dir, "rex-ring"))) return;
+                var sb = new System.Text.StringBuilder();
+                sb.Append("f=").Append(UnityEngine.Time.frameCount)
+                  .Append(" req=").Append(requested != null ? requested.uniqueID : -1)
+                  .Append(" effReq=").Append(requested != null && BorderlessAutoNeighborLoader.IsEffectiveMap(requested) ? 1 : 0)
+                  .Append(" resolved=").Append(resolved != null ? resolved.uniqueID : -1);
+                if (resolved != null && resolved.Tile.Valid && Find.WorldGrid != null)
+                {
+                    var around = new System.Collections.Generic.List<RimWorld.Planet.PlanetTile>();
+                    Find.WorldGrid.GetTileNeighbors(resolved.Tile, around);
+                    for (var i = 0; i < around.Count; i++)
+                    {
+                        var parent = Find.World.worldObjects.MapParentAt(around[i]);
+                        var map = parent?.Map;
+                        if (map == null) { sb.Append(" [t").Append(around[i].tileId).Append(":none]"); continue; }
+                        sb.Append(" [m").Append(map.uniqueID).Append(":dormant=")
+                          .Append(SeamlessDormancyManager.IsDormant(map) ? 1 : 0).Append(']');
+                    }
+                }
+                sb.Append('\n');
+                System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "rex-ring.txt"), sb.ToString());
+            }
+            catch { }
+        }
+#endif
 
         /// <summary>
         /// 镜头移动时的周期补唤醒（2026-12-04 移植自 RE 的 `EnsureVisibleRingAwake`）：
@@ -168,7 +229,12 @@ namespace RimExodusBorderless
             {
                 var map = maps[i];
                 if (map == null || map.Disposed || map.mapPawns == null) continue;
-                var pawns = map.mapPawns.SpawnedPawnsInFaction(player);
+                // 2026-12-12：生成/拆除窗口内 `MapPawns` 可能半更新，读 pawn 列表会抛
+                // "non-concurrent collections ... corrupted"；当轮跳过这张图即可。
+                if (MapGenerator.mapBeingGenerated != null && MapGenerator.mapBeingGenerated != map) continue;
+                System.Collections.Generic.List<Pawn> pawns;
+                try { pawns = map.mapPawns.SpawnedPawnsInFaction(player); }
+                catch (System.InvalidOperationException) { continue; }
                 if (pawns == null || pawns.Count == 0) continue;
 
                 float nx = 0f, nz = 0f;
