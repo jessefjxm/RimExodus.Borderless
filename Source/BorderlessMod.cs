@@ -193,6 +193,10 @@ namespace RimExodusBorderless
             TryBind(harmony, "SectionLayer_LightingOverlay.Regenerate (hide void lighting)",
                 () => AccessTools.Method(typeof(SectionLayer_LightingOverlay), nameof(SectionLayer_LightingOverlay.Regenerate)),
                 typeof(Patch_HideVoidLighting), null, "Postfix");
+            // native 视觉单 owner：host 完整光照，邻图只留 glow；只在 native + 总开关下生效。
+            TryBind(harmony, "MapDrawLayer.DrawLayer (native visual owner)",
+                () => AccessTools.Method(typeof(MapDrawLayer), nameof(MapDrawLayer.DrawLayer)),
+                typeof(Patch_NativeVisualOwner), "Prefix", "Postfix");
         }
 
         /// <summary>绑定一个补丁类的方法；目标/方法缺失只记一条 Warning，安全降级 = 原版行为。</summary>
