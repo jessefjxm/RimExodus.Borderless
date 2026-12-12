@@ -6,6 +6,7 @@ using System.IO;
 using HarmonyLib;
 using RimExodus;
 using RimWorld;
+using UnityEngine;
 using Verse;
 
 namespace RimExodusBorderless
@@ -23,6 +24,8 @@ namespace RimExodusBorderless
     public static class DevFilthTest
     {
         private static string lastToken = string.Empty;
+        private static string reportedToken = string.Empty;
+        private static int lastAttemptFrame = -9999;
 
         public static void Postfix()
         {
@@ -34,6 +37,8 @@ namespace RimExodusBorderless
                 if (!File.Exists(path)) return;
                 var text = File.ReadAllText(path).Trim();
                 if (string.IsNullOrEmpty(text) || text == lastToken) return;
+                if (Time.frameCount - lastAttemptFrame < 30) return;
+                lastAttemptFrame = Time.frameCount;
                 var map = Find.CurrentMap;
                 if (map == null || map.Disposed) return;
 
@@ -93,7 +98,11 @@ namespace RimExodusBorderless
                 {
                     // make：自己在"可达带格 + 对侧映射格"上各造一块同 def 污物，才能验证厚度镜像
                     Filth local = SpawnPair(map, out var otherDesc);
-                    if (local == null) { lastToken = text; Log2(dir, "filthTest makeFailed"); return; }
+                    if (local == null)
+                    {
+                        if (reportedToken != text) { reportedToken = text; Log2(dir, "filthTest makeFailed (waiting for neighbour maps)"); }
+                        return;
+                    }
                     var b0 = local.thickness;
                     var o0 = Describe(local, map, local.PositionHeld);
                     local.ThickenFilth();
@@ -123,7 +132,11 @@ namespace RimExodusBorderless
                         }
                     }
                 }
-                if (filth == null) { lastToken = text; Log2(dir, "filthTest noFilthAt " + (auto ? "auto" : x + "," + z)); return; }
+                if (filth == null)
+                {
+                    if (reportedToken != text) { reportedToken = text; Log2(dir, "filthTest noFilthAt " + (auto ? "auto" : x + "," + z) + " (will retry)"); }
+                    return;
+                }
 
                 lastToken = text;
                 var before = filth.thickness;
