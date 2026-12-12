@@ -620,15 +620,24 @@ namespace RimExodusBorderless
                     var topmost = TopmostNeighborAt(cell);
                     if (topmost == null)
                     {
-                        // 落在接缝空档：点击不该切图。
-                        if (SeamlessMapUtility.TryResolveMapPosition(homePos, home, out var gapTarget, out _)
+                        // 落在接缝空档：默认不该切图；但 2026-12-10 起，多边形外、方形内
+                        // 确实有邻图实体的格（接缝 void 里画出来的石块等）允许路由过去。
+                        if (SeamlessMapUtility.TryResolveMapPosition(homePos, home, out var gapTarget, out var gapLocal)
                             && gapTarget != null && gapTarget != home)
                         {
-                            failed++;
-                            if (failed <= 8)
-                                Fail("resolve " + nb.uniqueID + " gap thing=" + thing.def.defName
-                                     + " pos=" + thing.Position + " homePos=" + V(homePos)
-                                     + " -> map " + gapTarget.uniqueID + " (no map owns this point)");
+                            var hasThing = false;
+                            var things = gapTarget.thingGrid != null ? gapTarget.thingGrid.ThingsAt(gapLocal) : null;
+                            if (things != null)
+                                foreach (var other in things)
+                                    if (other != null && other.Spawned && !other.Destroyed) { hasThing = true; break; }
+                            if (!hasThing)
+                            {
+                                failed++;
+                                if (failed <= 8)
+                                    Fail("resolve " + nb.uniqueID + " gap thing=" + thing.def.defName
+                                         + " pos=" + thing.Position + " homePos=" + V(homePos)
+                                         + " -> map " + gapTarget.uniqueID + " (no map owns this point)");
+                            }
                         }
                         continue;
                     }
