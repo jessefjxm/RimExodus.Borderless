@@ -183,7 +183,7 @@ namespace RimExodusBorderless
             lastSearchPos = pos;
             if (!CameraRange.TryFindValidMapAt(pos, current, out var target) || target == null || target == current)
                 return;
-            if (!SeamlessViewProjection.TryProjectView(current, pos, target, out var projected)) return;
+            if (!SeamlessViewProjection.TryProject(current, pos, target, out var projected)) return;
 
             var size = driver.RootSize;
             var newPos = new Vector3(projected.x, 0f, projected.z);

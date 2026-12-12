@@ -36,7 +36,7 @@ namespace RimExodusBorderless
             var driver = Find.CameraDriver;
             var newMap = Find.CurrentMap;
             if (driver == null || newMap == null || newMap == previousMap) return;
-            if (!SeamlessViewProjection.TryProjectView(newMap, Vector3.zero, previousMap, out var offset)) return;
+            if (!SeamlessViewProjection.TryProject(newMap, Vector3.zero, previousMap, out var offset)) return;
 
             var target = new Vector3(previousPos.x - offset.x, 0f, previousPos.z - offset.z);
             driver.SetRootPosAndSize(target, driver.RootSize);

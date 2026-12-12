@@ -117,7 +117,7 @@ namespace RimExodusBorderless
             offset = IntVec3.Zero;
             try
             {
-                return SeamlessViewProjection.TryGetViewOffset(from, to, out offset);
+                return SeamlessViewProjection.TryProject(from, IntVec3.Zero, to, out offset);
             }
             catch
             {

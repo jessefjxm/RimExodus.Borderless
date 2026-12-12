@@ -105,7 +105,7 @@ namespace RimExodusBorderless
             {
                 var map = Find.Maps[i];
                 if (map == null || map.Disposed || map == current || map.IsPocketMap) continue;
-                if (!SeamlessViewProjection.TryProjectView(map, Vector3.zero, current, out _)) continue;
+                if (!SeamlessViewProjection.TryProject(map, Vector3.zero, current, out _)) continue;
                 var effective = BorderlessAutoNeighborLoader.IsEffectiveMap(map);
                 if (wantInvalid && effective) continue;
                 foreach (var thing in map.listerThings.AllThings)

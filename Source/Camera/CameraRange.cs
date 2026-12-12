@@ -194,7 +194,7 @@ namespace RimExodusBorderless
                 if (m == null || m.Disposed || m.IsPocketMap || m == host) continue;
                 if (!BorderlessAutoNeighborLoader.IsEffectiveMap(m)) continue;
                 if (!m.Tile.Valid || m.Tile.Layer != host.Tile.Layer) continue;
-                if (!SeamlessViewProjection.TryProjectView(m, Vector3.zero, host, out var offset)) continue;
+                if (!SeamlessViewProjection.TryProject(m, Vector3.zero, host, out var offset)) continue;
                 if (!MapPolygonContains(m, pos.x - offset.x, pos.z - offset.z)) continue;
                 target = m;
                 return true;
@@ -250,7 +250,7 @@ namespace RimExodusBorderless
                 float ox = 0f, oz = 0f;
                 if (m != host)
                 {
-                    if (!SeamlessViewProjection.TryProjectView(m, Vector3.zero, host, out var off)) continue;
+                    if (!SeamlessViewProjection.TryProject(m, Vector3.zero, host, out var off)) continue;
                     ox = off.x;
                     oz = off.z;
                 }

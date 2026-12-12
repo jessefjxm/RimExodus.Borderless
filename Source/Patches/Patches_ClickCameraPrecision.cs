@@ -31,7 +31,7 @@ namespace RimExodusBorderless
             if (thing == null || current == null) return;
             var target = thing.MapHeld;
             if (target == null || target == current) return;
-            if (!SeamlessViewProjection.TryProjectView(target, Vector3.zero, current, out var offset)) return;
+            if (!SeamlessViewProjection.TryProject(target, Vector3.zero, current, out var offset)) return;
             var driver = Find.CameraDriver;
             if (driver == null) return;
 
