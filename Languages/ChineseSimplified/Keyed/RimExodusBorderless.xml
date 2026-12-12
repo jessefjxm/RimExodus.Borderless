@@ -30,6 +30,8 @@
   <RimExodusBorderless_SettingsSectionBudgetPerFrame>每帧重建网格段数：{0}</RimExodusBorderless_SettingsSectionBudgetPerFrame>
 
   <RimExodusBorderless_SettingsDetWorldGenLabel>世界坐标确定性地形（实验，只影响新生成的地块图）</RimExodusBorderless_SettingsDetWorldGenLabel>
+  <RimExodusBorderless_SettingsDetCoastLabel>世界坐标确定性海岸线（实验，只影响新生成的地块图）</RimExodusBorderless_SettingsDetCoastLabel>
+  <RimExodusBorderless_SettingsDetCoastTip>让海岸补铺用世界坐标采样位移噪声，相邻图在接缝处对齐；会改变同种子原版的海岸线形状，因此默认关闭。</RimExodusBorderless_SettingsDetCoastTip>
   <RimExodusBorderless_SettingsDetWorldGenTip>原版每张地图用各自的随机噪声生成高度/肥力，所以相邻两张无缝图在重叠区的地形和岩体形状对不上——六边形边上会出现岩石被切断、礁石浪圈错位。开启后所有无缝图共用同一套噪声、按"本地格 + 该图的全局原点"的世界坐标采样，重叠区的地形/海岸线/岩体形状天然一致，接近"同一张大地图切块"。\n\n限制：只影响**之后新生成**的地图（旧图不追溯）；生物群系、洞穴和岩石种类仍按各自 tile 决定，所以同点位仍可能有少量（约 10–25%）地形差异；玩家挖建不跨图同步；跳过原版生成步骤会改变该图的随机序列。默认：开。</RimExodusBorderless_SettingsDetWorldGenTip>
 
   <RimExodusBorderless_SettingsSeamBakeLabel>接缝一圈的虚空垫底（修地图边界黑带）</RimExodusBorderless_SettingsSeamBakeLabel>

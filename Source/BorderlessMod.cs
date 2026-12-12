@@ -333,6 +333,9 @@ namespace RimExodusBorderless
             CheckRow(listing, "RimExodusBorderless_SettingsDetWorldGenLabel",
                 "RimExodusBorderless_SettingsDetWorldGenTip",
                 v => Settings.deterministicWorldGen = v, Settings.deterministicWorldGen);
+            CheckRow(listing, "RimExodusBorderless_SettingsDetCoastLabel",
+                "RimExodusBorderless_SettingsDetCoastTip",
+                v => Settings.deterministicCoast = v, Settings.deterministicCoast);
 
             GUI.color = previousColor;
             GUI.enabled = previousEnabled;
