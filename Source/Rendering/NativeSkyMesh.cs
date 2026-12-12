@@ -49,6 +49,9 @@ namespace RimExodusBorderless
             new Dictionary<int, (int, int, List<Vector2>)>();
 
         private static Mesh mesh;
+        private static int lastGeometrySignature;
+        private static int lastColorFrame = -9999;
+        private static bool cacheValid;
 
         internal static Mesh Mesh => mesh;
 
@@ -70,6 +73,12 @@ namespace RimExodusBorderless
             neighbors.Clear();
             SeamlessTileGraph.PopulateNeighbors(hostMap, neighbors);
 
+            var view = driver.CurrentViewRect;
+            var signature = GeometrySignature(hostMap, view);
+            if (cacheValid && signature == lastGeometrySignature && mesh != null
+                && Time.frameCount - lastColorFrame < 30)
+                return true;
+
             var hostPoly = PolygonOf(hostMap);
             if (hostPoly == null || hostPoly.Count < 3) return false;
             maps.Add(new MapEntry(hostMap, hostPoly, SkyOf(hostMap), Vector2.zero));
@@ -88,9 +97,9 @@ namespace RimExodusBorderless
                     new Vector2(projected.x, projected.z)));
             }
 
-            var raw = driver.CurrentViewRect;
-            var marginX = Mathf.Max(8, raw.Width / 4);
-            var marginZ = Mathf.Max(8, raw.Height / 4);
+            var raw = view;
+            var marginX = 8;
+            var marginZ = 8;
             var minX = (float)raw.minX - marginX;
             var maxX = (float)raw.maxX + marginX;
             var minZ = (float)raw.minZ - marginZ;
@@ -137,7 +146,36 @@ namespace RimExodusBorderless
             mesh.colors32 = colors;
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateBounds();
+            lastGeometrySignature = signature;
+            lastColorFrame = Time.frameCount;
+            cacheValid = true;
             return true;
+        }
+
+        private static int GeometrySignature(Map hostMap, CellRect view)
+        {
+            unchecked
+            {
+                var hash = 17;
+                hash = hash * 31 + hostMap.uniqueID;
+                hash = hash * 31 + hostMap.Tile.tileId;
+                hash = hash * 31 + hostMap.Size.x;
+                hash = hash * 31 + view.minX;
+                hash = hash * 31 + view.minZ;
+                hash = hash * 31 + view.Width;
+                hash = hash * 31 + view.Height;
+                for (var i = 0; i < neighbors.Count; i++)
+                {
+                    var map = neighbors[i].map;
+                    if (map == null || map.Disposed) continue;
+                    if (SeamlessDormancyManager.IsDormant(map)) continue;
+                    if (IncrementalMapGenerator.IsGenerating(map)) continue;
+                    hash = hash * 31 + map.uniqueID;
+                    hash = hash * 31 + map.Tile.tileId;
+                    hash = hash * 31 + map.Size.x;
+                }
+                return hash;
+            }
         }
 
         private static List<Vector2> PolygonOf(Map map)
