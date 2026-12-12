@@ -35,11 +35,10 @@ namespace RimExodusBorderless
                     Log.Warning("[RimExodus.Borderless] neighbour seam-bake guard DISABLED by " + OffSwitch);
                     return;
                 }
-                var bakeType = AccessTools.TypeByName("RimExodus.Patch_SectionLayerTerrain_BakeSeamGap");
-                var target = bakeType == null ? null : AccessTools.Method(bakeType, "Prefix");
+                var target = AccessTools.Method(typeof(Patch_SeamGapBake), "Prefix");
                 if (target == null)
                 {
-                    Log.Warning("[RimExodus.Borderless] neighbour seam-bake guard: RE bake Prefix not found.");
+                    Log.Warning("[RimExodus.Borderless] neighbour seam-bake guard: Borderless bake Prefix not found.");
                     return;
                 }
                 harmony.Patch(target, prefix: new HarmonyMethod(

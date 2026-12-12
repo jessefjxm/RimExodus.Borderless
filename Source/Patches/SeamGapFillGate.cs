@@ -29,10 +29,10 @@ namespace RimExodusBorderless
         {
             try
             {
-                var type = AccessTools.TypeByName("RimExodus.Patch_SectionLayerTerrain_BakeSeamGap");
+                var type = typeof(Patch_SeamGapBake);
                 if (type == null)
                 {
-                    Log.Warning("[RimExodus.Borderless] seam fill gate: RimExodus.Patch_SectionLayerTerrain_BakeSeamGap not found; gate not installed.");
+                    Log.Warning("[RimExodus.Borderless] seam fill gate: Borderless Patch_SeamGapBake not found; gate not installed.");
                     return;
                 }
 
