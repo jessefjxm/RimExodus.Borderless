@@ -21,12 +21,38 @@ namespace RimExodusBorderless
     /// ⑤ 接缝渲染修复（2026-12 移植）：接缝 void 垫底 / 空洞暗影 / void 光照层。
     /// 另外附带 RimExodus 世界对象的简体中文词条（见 Languages/ChineseSimplified/DefInjected）。
     ///
+    /// 完整功能地图（五块：铺图 / 镜头 / 接缝视觉 / 接缝内容 / 防呆）与 native owner 分工见
+    /// docs/design/borderless-feature-map.md；上面只是本类构造时注册的主要入口。
+    ///
     /// 2026-12-04：RimExodus 分支 `feature/endless-view` 被上游拒绝后，把它相对 Borderless v1.0.0 的
     /// 改动全部搬回本包；上游不再需要任何改动即可配合本包工作。
     /// </summary>
     public class BorderlessMod : Mod
     {
         internal const string HarmonyId = "RimExodus.Borderless";
+
+        /// <summary>dev A/B 用：`%TEMP%\rex-bl-skip-patches` 每一行一个补丁类名，命中就不绑定。</summary>
+        internal static readonly HashSet<string> DevSkip = LoadDevSkip();
+
+        private static HashSet<string> LoadDevSkip()
+        {
+            var set = new HashSet<string>();
+            try
+            {
+                var file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rex-bl-skip-patches");
+                if (!System.IO.File.Exists(file)) return set;
+                foreach (var line in System.IO.File.ReadAllLines(file))
+                {
+                    var name = line.Trim();
+                    if (name.Length > 0 && !name.StartsWith("#")) set.Add(name);
+                }
+                Log.Warning("[RimExodus.Borderless] dev skip list: " + string.Join(", ", set));
+            }
+            catch
+            {
+            }
+            return set;
+        }
 
         internal static BorderlessSettings Settings;
 
@@ -48,6 +74,9 @@ namespace RimExodusBorderless
             }
 
             RegisterManualPatches(harmony);
+            // 2026-12-13：单图（无加载邻图）时禁用 RE 的 seam-gap 垫底，避免全景下露出假地形环。
+            SeamGapFillGate.Install(harmony);
+            Patches_NeighbourSeamBakeGuard.Install(harmony);
             // native 下让出 RE 的焦点/范围 owner（装机版没有这些类型时只是日志）。
             NativeOwnerCompat.Install(harmony);
             Patch_CrossMapMeleeGuard.Install(harmony);
@@ -92,11 +121,32 @@ namespace RimExodusBorderless
                 return;
             }
 
+            // dev A/B（2026-12-12）：%TEMP%\rex-bl-skip-patches 里每行一个类名，命中则不绑定该类。
+            var skip = DevSkip;
+            try
+            {
+                var skipFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rex-bl-skip-patches");
+                if (System.IO.File.Exists(skipFile))
+                    foreach (var line in System.IO.File.ReadAllLines(skipFile))
+                    {
+                        var name = line.Trim();
+                        if (name.Length > 0 && !name.StartsWith("#")) skip.Add(name);
+                    }
+            }
+            catch
+            {
+            }
+
             foreach (var type in types)
             {
                 try
                 {
                     if (type.GetCustomAttributes(typeof(HarmonyPatch), true).Length == 0) continue;
+                    if (skip.Contains(type.Name))
+                    {
+                        Log.Warning("[RimExodus.Borderless] dev skip: " + type.Name);
+                        continue;
+                    }
                     harmony.CreateClassProcessor(type).Patch();
                     bound++;
                 }
@@ -151,6 +201,11 @@ namespace RimExodusBorderless
         {
             try
             {
+                if (patchClass != null && DevSkip.Contains(patchClass.Name))
+                {
+                    Log.Warning("[RimExodus.Borderless] dev skip: " + label);
+                    return;
+                }
                 var target = targetFactory();
                 if (target == null)
                 {
