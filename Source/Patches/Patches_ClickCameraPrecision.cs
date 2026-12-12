@@ -39,8 +39,11 @@ namespace RimExodusBorderless
             floatCamSize = driver.RootSize;
             crossMapOffset = offset;
             active = true;
-            // 点击当帧 manualFocus 还没建立，先给范围夹取一个免夹窗口；下一帧起由 ManualFocus 接管。
-            CameraRange.SuppressClampFor(120);
+            // 点击当帧的坐标系切换（OnGUI 切图、旧帧合成对齐）只需要 2 帧免夹：下一帧的 Tick 会建立
+            // manualFocus/恢复新图小数镜头，之后镜头就回到"有效图并集"里。2026-12-10 bug74：
+            // 这里原来是 120 帧（约 2 秒），期间范围夹取整体失效——点进无效图 C 后镜头可以一直
+            // 越出有效并集，窗口到期再被 29 格地"丢回来"。
+            CameraRange.SuppressClampFor(2);
             // 告诉焦点 owner：这次 CurrentMap 变化是玩家点击，不是 pawn 过缝/自动跟随。
             CameraFocusFollow.NoteManualClickSwitch();
         }

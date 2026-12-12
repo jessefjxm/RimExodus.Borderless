@@ -141,10 +141,11 @@ namespace RimExodusBorderless
         internal static bool TryClampIntoUnion(Vector3 pos, out Vector3 clamped)
         {
             clamped = pos;
-            // 玩家点击切进邻图的那一帧，CameraFocusFollow 的 manualFocus 还没在 Tick 里建立；
-            // 先按点击建立的窗口放过，避免当帧把正确的 (171,232) 夹回旧图。之后由
-            // ManualFocus 继续压制，直到玩家把镜头移出被点中的图。
-            if (Time.frameCount <= SuppressClampUntilFrame || CameraFocusFollow.ManualFocus) return false;
+            // 只有点击当帧的坐标系切换需要免夹（2 帧，见 Patches_ClickCameraPrecision）；**不能**
+            // 用 `CameraFocusFollow.ManualFocus` 整段压制：文档规则 2 是"点击进无效图后，镜头活动范围
+            // 仍由上一个有效图决定"，manualFocus 只管焦点不自动切走（2026-12-10 bug74：整段压制让
+            // 镜头越出有效并集，窗口到期后被强制丢回，单帧跳 29 格）。
+            if (Time.frameCount <= SuppressClampUntilFrame) return false;
             Ensure(Find.CurrentMap);
             if (!valid || rects.Count == 0) return false;
             for (var i = 0; i < rects.Count; i++)
