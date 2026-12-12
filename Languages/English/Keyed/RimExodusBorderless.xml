@@ -42,8 +42,6 @@
   <RimExodusBorderless_SettingsHideVoidLightingTip>The lighting overlay layer paves the whole section, void cells included; void cells have no real terrain or glow data, so their quads come out near-black and show as a dark band with a bright line at the map border. This experimental switch removes only the triangles whose centre lies on a void cell, on seamless tile maps only.\n\nResults in testing were inconsistent, so it is OFF by default. Default: off.</RimExodusBorderless_SettingsHideVoidLightingTip>
 
   <RimExodusBorderless_SettingsAutoLoadRingLabel>Auto-load rings (currently {0}; 0 = don't pre-generate, 1 = one ring)</RimExodusBorderless_SettingsAutoLoadRingLabel>
-  <RimExodusBorderless_SettingsKeepHomeRingLabel>Keep the home ring loaded (don't unload neighbors when the last pawn dies)</RimExodusBorderless_SettingsKeepHomeRingLabel>
-  <RimExodusBorderless_SettingsKeepHomeRingTip>RimExodus decides sleep/delete by "does this map have a player pawn". After the last pawn dies it deletes the blank tile maps around your home that cover the void, so the view goes black. With this on, tile maps adjacent to your home or the current map are never rolling-deleted (they can still sleep and wake instantly). Default: on.</RimExodusBorderless_SettingsKeepHomeRingTip>
 
   <RimExodusBorderless_SettingsNote>Everything here is also gated by the master switch above. Auto-generated surrounding maps, the continuous camera and the colonist-bar filter are on by default; each has its own toggle.</RimExodusBorderless_SettingsNote>
 

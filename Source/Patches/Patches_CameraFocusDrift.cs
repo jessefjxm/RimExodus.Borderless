@@ -6,11 +6,16 @@ using Verse;
 namespace RimExodusBorderless
 {
     /// <summary>
-    /// 跨图自动聚焦时的"镜头偏一格"修复（旧版开发 mod 的同款修复）。
+    /// 跨图自动聚焦的**镜头收口**（换算 + 范围夹取）。不是上游 bug 的临时补丁：2026-12-12 复核，
+    /// 上游 `SeamlessCameraFocus.TryAutoFocusOnArrival` 从 `7946759` 起已经用浮点的
+    /// `MapRuntime.Current.Rendering.CameraPosition` 记录和换算镜头（不再用取整的 `CameraDriver.MapPosition`），
+    /// 所以这里"按小数重新落位"的那半与上游算出的目标位置**等价**、幂等——保留它只为兜住上游回退、
+    /// 以及 native/legacy 两条路径的差异，不再是在修上游的缺陷。
     ///
-    /// RimExodus 的 `SeamlessCameraFocus.TryAutoFocusOnArrival` 用 `CameraDriver.MapPosition`（**取整**）
-    /// 换算切换后的镜头位置，一次往返就丢 0~1 格 → 每次过缝镜头都会往某个方向偏不到一格。
-    /// 附属 mod 不能改它，于是 Prefix 记下小数 rootPos 与切换前地图，Postfix 按同一条映射重新落位。
+    /// 真正还在起作用的是后半段的 `CameraPan.ClampIntoEffectiveUnion`：镜头活动范围归 Borderless，
+    /// 上游明确不承担（作者："RE 不再维护独立相机补丁"）。
+    ///
+    /// 历史：2026-11-29 之前上游用的是取整的 `MapPosition`，一次往返丢 0~1 格，当时整段都是必要的。
     ///
     /// ⚠️ Harmony 只允许一个 `__state`，用两个 `out __stateXxx` 会在 PatchAll 时抛
     /// "No parameter at requested index" 并让整个 mod 构造失败（2026-11-29 实测）。所以这里改用静态字段。

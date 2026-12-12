@@ -279,9 +279,6 @@ namespace RimExodusBorderless
             CheckRow(listing, "RimExodusBorderless_SettingsKeepRingLabel",
                 "RimExodusBorderless_SettingsKeepRingTip",
                 v => Settings.keepVisibleRingAwake = v, Settings.keepVisibleRingAwake);
-            CheckRow(listing, "RimExodusBorderless_SettingsKeepHomeRingLabel",
-                "RimExodusBorderless_SettingsKeepHomeRingTip",
-                v => Settings.keepHomeRingAlive = v, Settings.keepHomeRingAlive);
             CheckRow(listing, "RimExodusBorderless_SettingsHideEmptyMapsLabel",
                 "RimExodusBorderless_SettingsHideEmptyMapsTip",
                 v =>

@@ -131,9 +131,12 @@ namespace RimExodusBorderless
         public bool clampCameraToCoverage = true;
 
         /// <summary>
-        /// 家园一圈保活（2026-11-30，默认开）：主 mod 的距离源只有"图上有玩家 pawn"，唯一的 pawn
-        /// 死后源集合为空 → 它会按"无穷远"把家园周围那圈遮虚空的地块图**滚动删除**，玩家眼前立刻
-        /// 变黑。开启后，与家园 / 当前地图世界相邻的地块图不参与滚动删除（仍可休眠）。
+        /// 家园一圈保活（**2026-12-12 退役**）：原先用来挡住"唯一 pawn 死后，主 mod 按无穷远把家园
+        /// 周围那圈遮虚空的地块图滚动删除"。复核后的口径是：删无人的邻图**符合设计**，临时地图就该
+        /// 按临时地图清理（用户 2026-12-12 定）；真正要处理的只是"当前帧正在画的那一圈"，而当前图
+        /// 本身已由主 mod 的 `m == current` 保活覆盖。
+        /// 字段与 Scribe 保留只为旧设置文件兼容（同 <see cref="clampCameraToCoverage"/> 的做法），
+        /// 已无 UI 项、无行为消费点。
         /// </summary>
         public bool keepHomeRingAlive = true;
         public bool repairMidFrameSwitch = true;

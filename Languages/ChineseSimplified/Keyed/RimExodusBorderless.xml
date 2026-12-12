@@ -42,8 +42,6 @@
   <RimExodusBorderless_SettingsHideVoidLightingTip>光照覆盖层会把整段铺满（含虚空格）；虚空格没有真实地形与发光数据，顶点色算出来近黑，于是整片近黑，地形边缘的加色混合压上去就成了"边界亮线"。这个实验开关只丢掉重心落在虚空格上的三角形，且只在无缝地块图上生效。\n\n实机开/关对比结果有反复，默认关闭。默认：关。</RimExodusBorderless_SettingsHideVoidLightingTip>
 
   <RimExodusBorderless_SettingsAutoLoadRingLabel>自动加载环数（当前 {0} 环；0=不预生成，1=只补一圈）</RimExodusBorderless_SettingsAutoLoadRingLabel>
-  <RimExodusBorderless_SettingsKeepHomeRingLabel>家园一圈保活（唯一 pawn 死亡时也不卸载邻图）</RimExodusBorderless_SettingsKeepHomeRingLabel>
-  <RimExodusBorderless_SettingsKeepHomeRingTip>主 mod 按"图上有没有玩家 pawn"决定休眠/删除。唯一的 pawn 死后它会把家园周围那圈遮虚空的地块图删掉，玩家眼前立刻变黑。开启后，与家园/当前地图相邻的地块图不参与滚动删除（仍会休眠，回来时秒恢复）。默认：开。</RimExodusBorderless_SettingsKeepHomeRingTip>
 
   <RimExodusBorderless_SettingsNote>以上各项都还受最上面的总开关门控。自动铺周边地图、连续摄像头、殖民者栏过滤都默认开启，且各有独立开关。</RimExodusBorderless_SettingsNote>
 
