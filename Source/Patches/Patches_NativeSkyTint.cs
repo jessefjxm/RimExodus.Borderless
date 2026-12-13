@@ -39,7 +39,14 @@ namespace RimExodusBorderless
             var host = Find.CurrentMap;
             if (host == null || host.Disposed) return;
             if (Time.frameCount == lastSubmitFrame) return;
+#if RIMEXODUS_DEV_PROBES
+            var probeT = FrameTimingProbe.TintBegin();
+            var built = NativeSkyMesh.Build(host);
+            FrameTimingProbe.TintEnd(probeT);
+            if (!built) return;
+#else
             if (!NativeSkyMesh.Build(host)) return;
+#endif
 
 #if RIMEXODUS_DEV_PROBES
             Bug73Probe.OnSubmit(host);

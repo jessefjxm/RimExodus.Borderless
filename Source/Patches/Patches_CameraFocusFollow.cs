@@ -68,6 +68,14 @@ namespace RimExodusBorderless
         private static float forcedCameraSize;
         private static int forcedCameraUntil;
 
+        // 切图当帧（= 强制窗口的第 1 帧）。之后两帧只给“静止镜头”兜底：
+        // 玩家还按着平移/惯性滑行时把相机按回切图点，会连吃两帧输入（2026-12-13 实测切图后 cd=0 ×2）。
+        private static int forcedCameraFrame = -1;
+
+        // 相机速度（私有字段）：非零 = 这一帧镜头是被玩家输入/惯性推动的，强制回位只会撤销输入。
+        private static readonly AccessTools.FieldRef<CameraDriver, Vector3> velocityRef =
+            AccessTools.FieldRefAccess<CameraDriver, Vector3>("velocity");
+
         /// <summary>锚点容差（格）：点中缝上的东西后允许在原地附近观察，移动超过这个距离才放行。</summary>
         private const float ManualFocusSlack = 8f;
 
@@ -104,18 +112,37 @@ namespace RimExodusBorderless
         }
 
         /// <summary>Game.UpdatePlay 末尾再强制一次目标镜头：此时 deferred ApplyPositionToGameObject
-        /// 和旧 composite 的相机覆盖都已经发生，随后才真正绘制。</summary>
+        /// 和旧 composite 的相机覆盖都已经发生，随后才真正绘制。
+        ///
+        /// 2026-12-13：切图后的第 2、3 帧，如果相机正被玩家推动（`CameraDriver.velocity != 0`），
+        /// 不再强制回切图点——否则连续平移过缝时每次都会被按回两帧（实测 `cd=0` ×2，60 Hz 下 ~33 ms 冻结）。
+        /// 切图当帧仍然强制；静止/点击切图仍是完整窗口，bug41 的保险不撤。</summary>
         internal static void EnforceForcedCamera()
         {
             if (forcedCameraMap == null || forcedCameraMap != Find.CurrentMap) return;
             if (Time.frameCount > forcedCameraUntil) return;
             var driver = Find.CameraDriver;
             if (driver == null || !CameraPan.Ready) return;
+            if (Time.frameCount > forcedCameraFrame && PlayerIsMovingCamera(driver)) return;
             var p = CameraPan.RootPosition(driver);
             if ((p - forcedCameraPos).sqrMagnitude < 0.01f) return;
             driver.SetRootPosAndSize(new Vector3(forcedCameraPos.x, 0f, forcedCameraPos.z), forcedCameraSize);
             CameraPan.ApplyToTransform(driver);
             CameraPan.InvalidateViewRect();
+        }
+
+        /// <summary>镜头这一帧是否被玩家输入/惯性推动（CameraDriver.velocity 非零）。
+        /// 反射拿不到时返回 false = 保持旧的“总是强制”，宁可不动也别漏 bug41 的保险。</summary>
+        private static bool PlayerIsMovingCamera(CameraDriver driver)
+        {
+            try
+            {
+                return velocityRef != null && velocityRef(driver).sqrMagnitude > 0.01f; // > 0.1 格/秒
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         internal static void Tick()
@@ -193,6 +220,7 @@ namespace RimExodusBorderless
             forcedCameraPos = newPos;
             forcedCameraSize = size;
             forcedCameraUntil = Time.frameCount + 2;
+            forcedCameraFrame = Time.frameCount;
 
             // native 的 CollectViews 在切图后的下一次 BeginFrame 收集新 host 的计划；
             // 它按 SeamlessDormancyManager.IsDormant 跳过邻图。切图前先把新 host 的邻圈唤醒，
@@ -234,7 +262,16 @@ namespace RimExodusBorderless
         // 必须早于 FrameRepair.BeforePlans 和 RimExodus 的 BeginFrame：否则这一帧的计划还是旧图，
         // 切图后新图会闪一帧（2026-12-08 bug41）。
         [HarmonyPriority(900)]
-        private static void Prefix() => CameraFocusFollow.Tick();
+        private static void Prefix()
+        {
+#if RIMEXODUS_DEV_PROBES
+            var probeT = FrameTimingProbe.FocusBegin();
+            CameraFocusFollow.Tick();
+            FrameTimingProbe.FocusEnd(probeT);
+#else
+            CameraFocusFollow.Tick();
+#endif
+        }
 
         private static void Postfix() => CameraFocusFollow.EnforceForcedCamera();
     }

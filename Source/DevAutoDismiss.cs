@@ -26,6 +26,7 @@ namespace RimExodusBorderless
     {
         private static int lastCheckFrame = -9999;
         private static readonly List<Window> scratch = new List<Window>();
+        private static bool autoOpenDisabled;
 
         private static void Postfix()
         {
@@ -36,6 +37,21 @@ namespace RimExodusBorderless
 
                 var flag = Path.Combine(Path.GetTempPath(), "rex-dismiss-dialogs");
                 if (!File.Exists(flag)) return;
+
+                // 只关一次不够：RE 的 PerfProbe 每 600 ticks 写日志，日志窗口会按 canAutoOpen
+                // 再次自动弹出，弹着的时候 WindowsPreventCameraMotion=true，键盘平移整段失效。
+                // 这里顺手把 canAutoOpen 静态开关关掉（等价于 UI 上点一次 "Auto-open is ON"）。
+                if (!autoOpenDisabled)
+                {
+                    autoOpenDisabled = true;
+                    try
+                    {
+                        var logType = AccessTools.TypeByName("LudeonTK.EditWindow_Log");
+                        var field = logType != null ? AccessTools.Field(logType, "canAutoOpen") : null;
+                        if (field != null) field.SetValue(null, false);
+                    }
+                    catch { }
+                }
 
                 var stack = Find.WindowStack;
                 if (stack == null || stack.Count == 0) return;

@@ -136,6 +136,9 @@ namespace RimExodusBorderless
             var sections = sectionsRef(drawer);
             if (sections == null) return;
             var updated = 0;
+#if RIMEXODUS_DEV_PROBES
+            var probeT = FrameTimingProbe.PrewarmBegin();
+#endif
             for (var x = 0; x < sections.GetLength(0); x++)
             {
                 for (var z = 0; z < sections.GetLength(1); z++)
@@ -147,6 +150,9 @@ namespace RimExodusBorderless
                     updated++;
                 }
             }
+#if RIMEXODUS_DEV_PROBES
+            FrameTimingProbe.PrewarmEnd(probeT, updated);
+#endif
             if (updated > 0 && CameraRange.ProbeEnabled)
                 Log.Message("[RimExodus.Borderless] prewarm map=" + map.uniqueID + " sections=" + updated
                     + " view=" + view.minX + "," + view.minZ + " " + view.Width + "x" + view.Height);
