@@ -78,6 +78,9 @@ namespace RimExodusBorderless
             RegisterManualPatches(harmony);
             // 2026-12-13：单图（无加载邻图）时禁用 RE 的 seam-gap 垫底，避免全景下露出假地形环。
             SeamGapFillGate.Install(harmony);
+            // 2026-12-13：上游 PR #11 的兼容补丁。装机 RE 已带修复时 UpstreamFixes 会让它整体让位；
+            // 旧版 RE（工坊 1.1.10）照常绑定。上游发版后可删 Patches_ViewProjectionOrigin.cs 与这行调用。
+            ViewProjectionOrigin.Install(harmony);
             Patches_NeighbourSeamBakeGuard.Install(harmony);
             // native 下让出 RE 的焦点/范围 owner（装机版没有这些类型时只是日志）。
             NativeOwnerCompat.Install(harmony);
@@ -105,6 +108,8 @@ namespace RimExodusBorderless
 
             Log.Message("[RimExodus.Borderless] build=backport-1.1.0");
             RenderBackend.LogStartup();
+            // 2026-12-13：报告 4 个上游 PR 兼容补丁的探测结果（RE 已修 → 本包让位）。
+            UpstreamFixes.LogReport();
             Log.Message("[RimExodus.Borderless] loaded. GetPatchedMethods: "
                 + harmony.GetPatchedMethods().Count() + " methods; tickWeather=" + Settings.whitelistWeather
                 + " tickWater=" + Settings.whitelistWater + ".");

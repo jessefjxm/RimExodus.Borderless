@@ -297,6 +297,12 @@ dotnet build Source/RimExodusBorderless.csproj -c Release -t:Rebuild \
 | 开关 | 用途 |
 |---|---|
 | `-borderlesslog` | 打开本包的诊断输出（相机范围、休眠扣留、邻圈唤醒、焦点跟随、接缝垫底） |
+| `%TEMP%\rex-force-upstream-compat` | dev A/B：强制 4 个上游 PR 兼容补丁生效（在“已修”的本地 RE 上验证补丁本身） |
+| `%TEMP%\rex-no-view-origin-fix` | dev A/B：单独放行视图偏移兼容补丁 |
+
+启动日志里的 `[RimExodus.Borderless] upstream-fix probe:` 一行会说明 4 个上游 PR 兼容补丁当前是
+`compat-active` 还是 `compat-stand-down`（RE 已带修复时让位）。对应上游 PR：视图偏移 #11、地块图名 #13、
+快照岩体 #14、跨图点击镜头 #15。
 
 正常游玩零日志。更早的逐帧探针 / 自动过缝测试钩子（`-borderlessframeprobe`、
 `-borderlesstransfertest` 等）随 v1.0.0 的 `FrameRepair`/`FrameProbe`/`CameraTestDriver` 一起退役，

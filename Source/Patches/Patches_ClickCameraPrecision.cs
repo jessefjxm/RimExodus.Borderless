@@ -13,6 +13,11 @@ namespace RimExodusBorderless
     ///
     /// 这里在 `SelectInternal` 的 Prefix 记录**小数 rootPos**，再在 RimExodus 自己的 Postfix
     /// **之后**覆盖一次；不修改主 mod 源码。RimExodus 若以后自己改成小数，本补丁写回同一值，无副作用。
+    ///
+    /// 【保留策略，2026-12-13】上游 PR #15 已改用 `MapRuntime.Current.Rendering.CameraPosition`；
+    /// 装机 RE 带了这个修复时 <see cref="UpstreamFixes.SelectorFloatFixed"/> 命中，Prefix 跳过本包的
+    /// “记录小数镜头 + Postfix 写回”，但仍保留 Borderless owner 的 2 帧免夹/manualFocus 通知，
+    /// 避免两个 owner 各写一次镜头、同时不丢切图当帧的相机策略。
     /// </summary>
     [HarmonyPatch(typeof(Selector), "SelectInternal")]
     internal static class Patch_SelectorFloatPrefix
@@ -35,10 +40,18 @@ namespace RimExodusBorderless
             var driver = Find.CameraDriver;
             if (driver == null) return;
 
-            floatCamPos = CameraPan.RootPosition(driver);
-            floatCamSize = driver.RootSize;
-            crossMapOffset = offset;
-            active = true;
+            // 上游 PR #15 已接管“用浮点镜头位置覆盖 RE 的取整值”。此时只跳过本包自己的记录/覆盖
+            // （FloatPostfix 靠 active 判断），下面两条 Borderless owner 的通知仍要发——否则切图当帧
+            // 的免夹与 manualFocus 会丢，等于 bug74 回归。
+            var upstreamFloat = UpstreamFixes.SelectorFloatFixed && !UpstreamFixes.ForceCompat;
+            if (!upstreamFloat)
+            {
+                floatCamPos = CameraPan.RootPosition(driver);
+                floatCamSize = driver.RootSize;
+                crossMapOffset = offset;
+                active = true;
+            }
+
             // 点击当帧的坐标系切换（OnGUI 切图、旧帧合成对齐）只需要 2 帧免夹：下一帧的 Tick 会建立
             // manualFocus/恢复新图小数镜头，之后镜头就回到"有效图并集"里。2026-12-10 bug74：
             // 这里原来是 120 帧（约 2 秒），期间范围夹取整体失效——点进无效图 C 后镜头可以一直

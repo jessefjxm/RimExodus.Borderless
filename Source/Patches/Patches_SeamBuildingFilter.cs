@@ -25,8 +25,9 @@ namespace RimExodusBorderless
     /// `ReferenceLayer`（private enum），Borderless 无法在补丁签名里写出这两个类型。
     /// 为什么不改 RE 源码：`SeamlessSeamOverride.cs` 是上游文件（AGENTS §2.5），只能走 Borderless 补丁。
     ///
-    /// 【让位】上游若自己修了这一处（`ReadReference` 快照分支加 `isNaturalRock` 过滤），本补丁
-    /// 会变成空转（`rockDef` 永远是岩 → 全部放行），不会产生副作用。
+    /// 【让位】上游 PR #14 已把 `ReadReference` 快照分支改成 `NaturalRockOrNull`；装机 RE 带了这个
+    /// 修复时 <see cref="UpstreamFixes.SnapshotRockFixed"/> 会命中，本补丁直接不绑定。旧版 RE 上照常
+    /// 生效；即使探测漏了，前缀对"已经是自然岩"的调用也是全部放行，不会产生副作用。
     /// </summary>
     internal static class SeamBuildingFilter
     {
@@ -35,6 +36,12 @@ namespace RimExodusBorderless
 
         internal static void Install(Harmony harmony)
         {
+            if (UpstreamFixes.SnapshotRockFixed && !UpstreamFixes.ForceCompat)
+            {
+                Log.Message("[RimExodus.Borderless] seam building filter: RE snapshot already filters to natural rock; "
+                    + "compat stands down.");
+                return;
+            }
             try
             {
                 // 注意签名里有 `out int action`，反射必须把末尾的 `int&` 一起写全，否则永远找不到目标
