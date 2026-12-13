@@ -28,7 +28,11 @@ RimExodus（Seamless World）的配套扩展包：不改动主 mod 的任何文�
 · 当前图没玩家单位时，一次性把焦点回到最近的活人地图。
 · 新地图特殊树生成刷红字 / 跨图近战兜底 "10 jobs in one tick"。
 
-【设置】总开关 / 连续摄像头 / 接缝垫底（可做性能 A/B）/ 视野空洞补画 / 殖民者栏隐藏无人图 / 连当前空图一起隐藏 / 接缝扣留 / 过缝不闪 / 家园一圈保活 / 自动加载环数(0–5) / 聚焦跟随 / 规范化邻居偏移，另有**两个**默认关闭的实验项（虚空暗影 quad、虚空光照 quad）。除实验项外默认全开，均可单独关闭做 A/B。
+【模拟层补速：天气 / 积雪 / 结冰】
+· 让下雪、结冰等影响地面视觉效果的 Tick 不再因为性能优化而减速：RimExodus 为了性能会把远处的邻图降频 tick（相当于慢放），本包把这一部分单独补回全速——降雪 / 融雪、温度、风、水面结冰（河 / 湖 / 海）照常推进，邻居地图也能和当前图同步下雪、结冰、化冰。
+· 代价是少量性能损耗（被降频的邻图每 tick 多跑一部分天气与地面模拟）；可在设置页用「天气 / 温度 / 风 全速 tick」「水面结冰 全速 tick」分别关掉。
+
+【设置】总开关 / 连续摄像头 / 接缝垫底（可做性能 A/B）/ 视野空洞补画 / 殖民者栏隐藏无人图 / 连当前空图一起隐藏 / 接缝扣留 / 过缝不闪 / 家园一圈保活 / 自动加载环数(0–5) / 聚焦跟随 / 规范化邻居偏移 / 天气 / 温度 / 风 全速 tick / 水面结冰 全速 tick，另有**两个**默认关闭的实验项（虚空暗影 quad、虚空光照 quad）。除实验项外默认全开，均可单独关闭做 A/B。
 
 需要同时启用 RimExodus Framework 与 RimExodus — Seamless World（1.6 / 1.7）。
 【支持范围】RimExodus 需开启「使用 REF 地图底层」+「高兼容性原版邻图渲染」；legacy 只作回退，legacy 下的接缝/渲染问题不在支持范围（不保证、不修）。
@@ -45,6 +49,8 @@ ONE MASTER SWITCH: everything here is gated by "Enable the Endless world". When 
 ADDS: background generation of the surrounding ring of blank tile maps (0-5 rings, default 1, advanced one ring at a time); a continuous camera across map borders (camera centre moves inside the union of your foothold maps' boxes, focus follows when it gets deep enough; an empty map you are only viewing does not count); hiding unmanned map groups in the colonist bar (including the empty map you are currently viewing, by default); holding pawns at map seams instead of sending them to the world map (toggleable); keeping the ring around your home alive when the last pawn dies; and seam-crossing without flashes (visible neighbors are frozen instead of asleep, the map across the seam is pre-warmed, dormant neighbors are re-woken periodically as the camera moves).
 
 FIXES frame-level rendering defects: the dark band / bright line along a seam (void cells are backfilled with the covering neighbor's terrain only while the terrain layer is baked - the save file, pathfinding and terrain data are untouched); a full-black frame on mid-frame map switches (RimExodus Framework 1.0.8+ now owns the frame transaction); missing render plans and missing maps on dormancy flips; the rolling deletion of the ring around the player home when the last pawn dies; and the "10 jobs in one tick" / "Accessing player start spot" error floods.
+
+SIMULATION CATCH-UP (weather / snow / ice on throttled maps): RimExodus throttles distant neighbour maps for performance, which also slows down the ticks that change what the ground looks like. This pack runs those ticks at full speed on throttled maps too - snowfall, thaw, temperature, wind and water freezing (rivers, lakes, seas) keep advancing, so neighbour maps snow over, freeze and thaw in sync with the current map. The cost is a small amount of performance (throttled neighbours run a little more weather/ground simulation each tick); each part can be turned off under "Full-speed weather / temperature / wind" and "Full-speed water freezing".
 
 Requires RimExodus Framework and RimExodus — Seamless World (1.6 / 1.7).
 SUPPORT SCOPE: RimExodus must run with the REF map backend (frameworkBackendEnabled=true) and high-compatibility native neighbor rendering (nativeNeighborRendering=true). The legacy backend is fallback only; seam/rendering issues on legacy are out of scope (not guaranteed, not fixed).

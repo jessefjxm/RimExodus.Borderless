@@ -43,9 +43,9 @@
   <RimExodusBorderless_SettingsHideVoidLightingLabel>实验：剔掉虚空格上的光照 quad</RimExodusBorderless_SettingsHideVoidLightingLabel>
   <RimExodusBorderless_SettingsHideVoidLightingTip>光照覆盖层会把整段铺满（含虚空格）；虚空格没有真实地形与发光数据，顶点色算出来近黑，于是整片近黑，地形边缘的加色混合压上去就成了"边界亮线"。这个实验开关只丢掉重心落在虚空格上的三角形，且只在无缝地块图上生效。\n\n实机开/关对比结果有反复，默认关闭。默认：关。</RimExodusBorderless_SettingsHideVoidLightingTip>
 
-  <RimExodusBorderless_SettingsTickWhitelistLabel>降频地图的 tick 白名单（天气 / 雪 / 结冰不慢放）</RimExodusBorderless_SettingsTickWhitelistLabel>
+  <RimExodusBorderless_SettingsTickWhitelistLabel>天气 / 雪 / 结冰不被性能优化拖慢（少量性能开销）</RimExodusBorderless_SettingsTickWhitelistLabel>
   <RimExodusBorderless_SettingsWhitelistWeatherLabel>天气 / 温度 / 风 全速 tick</RimExodusBorderless_SettingsWhitelistWeatherLabel>
-  <RimExodusBorderless_SettingsWhitelistWeatherTip>RimExodus 按「降频地图 tick 比例」跳过邻图的一部分 tick，天气 / 积雪也会跟着慢 N 倍（下雪时邻图雪深不动）。\n\n开启后（默认），被跳过的 tick 里只补跑风、温度、WeatherManagerTick、WeatherDeciderTick 和 SteadyEnvironmentEffectsTick（降雪/融雪的真正落点）；其余图级系统（电力网、野生生成、事件）仍按降频节奏。0% 凝固与休眠图不动。默认：开。</RimExodusBorderless_SettingsWhitelistWeatherTip>
+  <RimExodusBorderless_SettingsWhitelistWeatherTip>让下雪、结冰等影响地面视觉效果的 tick 不再因为性能优化而减速，邻居地图也能同步下雪、结冰。\n\nRimExodus 按「降频地图 tick 比例」跳过邻图的一部分 tick，天气 / 积雪也会跟着慢 N 倍（下雪时邻图雪深不动）。开启后（默认），被跳过的 tick 里只补跑风、温度、WeatherManagerTick、WeatherDeciderTick 和 SteadyEnvironmentEffectsTick（降雪/融雪的真正落点）；其余图级系统（电力网、野生生成、事件）仍按降频节奏。0% 凝固与休眠图不动。代价是少量性能损耗（被降频的邻图每 tick 多跑这部分模拟）。默认：开。</RimExodusBorderless_SettingsWhitelistWeatherTip>
   <RimExodusBorderless_SettingsWhitelistWaterLabel>水面结冰 全速 tick</RimExodusBorderless_SettingsWhitelistWaterLabel>
   <RimExodusBorderless_SettingsWhitelistWaterTip>被降频跳过的 tick 里补跑原版河流/湖泊结冰与融冰（Map.tempTerrain.Tick 的 FreezeManager，Odyssey 生效），以及结冰组件（Weather Reimagined 的 Vereisung 等，按类型名匹配 Freeze / Ice / Eis）：邻图的河面 / 湖面 / 海面能按温度正常结冰、融冰。默认：开。</RimExodusBorderless_SettingsWhitelistWaterTip>
 
