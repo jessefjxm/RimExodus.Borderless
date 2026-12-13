@@ -7,20 +7,32 @@ using Verse;
 namespace RimExodusBorderless
 {
     /// <summary>
-    /// native 天色提交：在 `MapComponentOnDraw` 的绘制窗口内，把 <see cref="NativeSkyMesh"/> 的
-    /// 全视野网格用克隆的 LightOverlay 材质提交一次（同帧去重）。
+    /// native 天色提交：每帧把 <see cref="NativeSkyMesh"/> 的全视野网格用克隆的 LightOverlay 材质提交一次。
     ///
-    /// 2026-12-12 从 RE 移回 Borderless。只走原版方法，不依赖 RE 的 native 内部类。
+    /// **提交时机（bug73）**：必须在**本帧焦点切换之后、REF 冻结本帧宿主之前**。
+    /// 焦点切换在 `Game.UpdatePlay` 的 Priority 900 前缀（<see cref="Patch_UpdatePlay_CameraFocusFollow"/>）；
+    /// REF `MapRenderService.BeginFrame` 在同方法的 Priority.Last 前缀。这里用低优先级 100：
+    /// 晚于焦点切换(900)和 FrameRepair(First=800)，早于 REF(Last=0)。
+    ///
+    /// 旧实现挂在 `MapComponentOnDraw`（`MapInterfaceUpdate` 的 UI 阶段，早于 `Game.UpdatePlay`）：
+    /// 切图帧会拿旧 host/旧相机提交 tint，本帧却按新 host 坐标绘制 → 整帧没有天色
+    /// （bug73 实测：切图帧全屏 luma 80.1，相邻帧 60.6，亮 +32%）。
+    /// `lastSubmitFrame` 只做同帧去重；一旦早提交过，后一次正确 host 的提交会被去重挡掉，
+    /// 所以**调用点本身**必须在切图之后。
     /// </summary>
     [StaticConstructorOnStartup]
-    [HarmonyPatch(typeof(MapComponentUtility), nameof(MapComponentUtility.MapComponentOnDraw))]
+    [HarmonyPatch(typeof(Game), nameof(Game.UpdatePlay))]
     internal static class Patch_NativeSkyTint
     {
         private static int lastSubmitFrame = -1;
         private static Material tintMaterial;
         private static bool announced;
 
-        private static void Postfix(Map map)
+        [HarmonyPriority(100)]
+        [HarmonyBefore("RimExodus.Maps")]
+        private static void Prefix() => SubmitFrameTint();
+
+        private static void SubmitFrameTint()
         {
             if (!BorderlessSettings.MasterEnabled || !RenderBackend.Native) return;
             if (!WorldRendererUtility.DrawingMap) return;
@@ -28,6 +40,10 @@ namespace RimExodusBorderless
             if (host == null || host.Disposed) return;
             if (Time.frameCount == lastSubmitFrame) return;
             if (!NativeSkyMesh.Build(host)) return;
+
+#if RIMEXODUS_DEV_PROBES
+            Bug73Probe.OnSubmit(host);
+#endif
 
             if (!announced)
             {
@@ -52,4 +68,75 @@ namespace RimExodusBorderless
                 0, null, 0, null, false, false);
         }
     }
+
+#if RIMEXODUS_DEV_PROBES
+    /// <summary>
+    /// bug73 验收探针（仅 `-p:DevProbes=true` 构建）：逐帧记录"提交 tint 的 host"与
+    /// "本帧结束时 CurrentMap"是否一致。`%TEMP%\rex-bug73.txt` 存在才工作。
+    /// </summary>
+    internal static class Bug73Probe
+    {
+        private static readonly string Path =
+            System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rex-bug73.txt");
+        private static bool checkedOnce;
+        private static bool enabled;
+        private static int submitFrame = -1;
+        private static int submitHost = -1;
+        private static string submitView = "-";
+
+        private static bool Enabled
+        {
+            get
+            {
+                if (!checkedOnce)
+                {
+                    checkedOnce = true;
+                    try { enabled = System.IO.File.Exists(Path); } catch { enabled = false; }
+                }
+                return enabled;
+            }
+        }
+
+        internal static void OnSubmit(Map host)
+        {
+            if (!Enabled) return;
+            submitFrame = Time.frameCount;
+            submitHost = host.uniqueID;
+            var cam = Find.CameraDriver;
+            if (cam != null)
+            {
+                var v = cam.CurrentViewRect;
+                submitView = v.minX + "," + v.minZ + "," + v.Width + "x" + v.Height;
+            }
+        }
+
+        internal static void OnFrameEnd()
+        {
+            if (!Enabled) return;
+            var cur = Find.CurrentMap;
+            var curId = (cur == null || cur.Disposed) ? -1 : cur.uniqueID;
+            var submitted = submitFrame == Time.frameCount;
+            var cam = Find.CameraDriver;
+            var view = "-";
+            if (cam != null)
+            {
+                var v = cam.CurrentViewRect;
+                view = v.minX + "," + v.minZ + "," + v.Width + "x" + v.Height;
+            }
+            var line = "[b73] f=" + Time.frameCount
+                + " cur=" + curId
+                + " submit=" + (submitted ? submitHost.ToString() : "-")
+                + " subView=" + (submitted ? submitView : "-")
+                + " view=" + view
+                + " mismatch=" + (submitted && submitHost != curId ? 1 : 0);
+            try { System.IO.File.AppendAllText(Path, line + "\n"); } catch { }
+        }
+    }
+
+    [HarmonyPatch(typeof(Game), nameof(Game.UpdatePlay))]
+    internal static class Patch_UpdatePlay_Bug73Probe
+    {
+        private static void Postfix() => Bug73Probe.OnFrameEnd();
+    }
+#endif
 }
