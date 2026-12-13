@@ -56,6 +56,26 @@ namespace RimExodusBorderless
 
         [ThreadStatic] private static bool mirroring;
 
+        private static bool? allowGenWrites;
+        private static bool AllowGenerationWrites
+        {
+            get
+            {
+                if (allowGenWrites.HasValue) return allowGenWrites.Value;
+                var on = false;
+                try
+                {
+                    var name = "rex-mirror-allow-gen-writes";
+                    var a = System.IO.Path.Combine(GenFilePaths.SaveDataFolderPath, name);
+                    var b = System.IO.Path.Combine(System.IO.Path.GetTempPath(), name);
+                    on = System.IO.File.Exists(a) || System.IO.File.Exists(b);
+                }
+                catch { }
+                allowGenWrites = on;
+                return on;
+            }
+        }
+
         /// <summary>由 `Map.FinalizeInit` 补丁调用：只有完成初始化的图才参与运行时镜像。</summary>
         internal static void MarkFinalized(Map map)
         {
@@ -213,7 +233,9 @@ namespace RimExodusBorderless
             // 于是邻图 genstep 的几万次写入被抄进家图（实测：neighbour 生成期写家图
             // 13705 次，其中 WaterOceanDeep 2114 / Shallow 1947 / Sand 1756，
             // 对应家图深水 13961→17201、土壤 11553→9082）。
-            if (map == MapGenerator.mapBeingGenerated) return;
+            // A/B 开关（2026-12-13）：`%TEMP%\rex-mirror-allow-gen-writes` 存在时恢复旧行为
+            // （把生成期写入也镜像出去），只用于回归/复现测试；正常游玩不要建这个文件。
+            if (map == MapGenerator.mapBeingGenerated && !AllowGenerationWrites) return;
 
             if (!finalizedMaps.Contains(map.uniqueID)) return;   // 非生成期也要求已 finalize
             if (voidDef == null) voidDef = DefDatabase<TerrainDef>.GetNamedSilentFail(VoidDefName);
