@@ -4,6 +4,8 @@ using System.IO;
 using System.Text;
 using HarmonyLib;
 using UnityEngine;
+using RimWorld;
+using RimWorld.Planet;
 using Verse;
 
 namespace RimExodusBorderless
@@ -68,6 +70,20 @@ namespace RimExodusBorderless
                         AccessTools.Method(typeof(TerrainWriteProbe), nameof(SetTerrainPostfix))));
                 }
                 else Log.Warning("[RimExodus.Borderless] terrain write probe: TerrainGrid.SetTerrain not found.");
+
+                // 时序：Map.FinalizeInit 与 MapGenerator.GenerateMap 的先后，是"跨图镜像是否触发"的关键变量。
+                var fin = AccessTools.Method(typeof(Map), nameof(Map.FinalizeInit));
+                if (fin != null)
+                    harmony.Patch(fin, postfix: new HarmonyMethod(
+                        AccessTools.Method(typeof(TerrainWriteProbe), nameof(FinalizeInitPostfix))));
+
+                var gen = AccessTools.Method(typeof(MapGenerator), "GenerateMap");
+                if (gen != null)
+                {
+                    harmony.Patch(gen,
+                        prefix: new HarmonyMethod(AccessTools.Method(typeof(TerrainWriteProbe), nameof(GenerateMapPrefix))),
+                        postfix: new HarmonyMethod(AccessTools.Method(typeof(TerrainWriteProbe), nameof(GenerateMapPostfix))));
+                }
             }
             catch (Exception ex)
             {
@@ -210,6 +226,42 @@ namespace RimExodusBorderless
             catch { }
         }
 
+        private static void FinalizeInitPostfix(Map __instance)
+        {
+            if (!gateOn || __instance == null) return;
+            try
+            {
+                var g = MapGenerator.mapBeingGenerated;
+                Emit("FINALIZE frame=" + Time.frameCount + " map=" + __instance.uniqueID
+                    + " tile=" + __instance.Tile
+                    + " gen=" + (g?.uniqueID.ToString() ?? "-") + "\n");
+            }
+            catch { }
+        }
+
+        private static void GenerateMapPrefix(MapParent parent, MapGeneratorDef mapGenerator)
+        {
+            if (!gateOn) return;
+            try
+            {
+                Emit("GENSTART frame=" + Time.frameCount + " parent=" + (parent?.GetType().Name ?? "-")
+                    + " tile=" + (parent?.Tile.ToString() ?? "-")
+                    + " def=" + (mapGenerator?.defName ?? "-") + "\n");
+            }
+            catch { }
+        }
+
+        private static void GenerateMapPostfix(Map __result)
+        {
+            if (!gateOn) return;
+            try
+            {
+                Emit("GENEND frame=" + Time.frameCount + " map=" + (__result?.uniqueID.ToString() ?? "-")
+                    + " tile=" + (__result?.Tile.ToString() ?? "-") + "\n");
+            }
+            catch { }
+        }
+
         private static void Flush()
         {
             if (pending.Length == 0) return;
@@ -223,6 +275,12 @@ namespace RimExodusBorderless
             }
             try { File.AppendAllText(path, text, Encoding.UTF8); }
             catch { }
+        }
+
+        internal static void Emit(string text)
+        {
+            if (!gateOn) return;
+            Append(text.EndsWith("\n") ? text : text + "\n");
         }
 
         private static void Append(string text)

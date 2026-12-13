@@ -281,6 +281,11 @@ namespace RimExodusBorderless
                     if (voidDef != null && current == voidDef) continue;   // 对方那格是 void：保护
                     try
                     {
+                        TerrainWriteProbe.Emit("MIRROR frame=" + UnityEngine.Time.frameCount
+                            + " src=" + map.uniqueID + " dst=" + other.uniqueID
+                            + " cell=" + c + " local=" + local
+                            + " -> " + (newTerr?.defName ?? "null")
+                            + " gen=" + (MapGenerator.mapBeingGenerated?.uniqueID.ToString() ?? "-"));
                         other.terrainGrid.SetTerrain(local, newTerr);
                         mirrored++;
                     }
