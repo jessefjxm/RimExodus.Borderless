@@ -201,7 +201,8 @@ RimExodus 会按「降频地图 tick 比例」跳过邻图的一部分 `MapPreTi
 - 两条降频路径都认：主 mod 的 `SeamlessTickThrottle`、框架后端的 `MapTickRates.AllowsMap`；
   Prefix 跳过原方法时本包的 **Postfix 仍执行**，只补白名单子系统。
 - PreTick：风 + 温度；PostTick：`WeatherManagerTick` + `WeatherDeciderTick` +
-  `SteadyEnvironmentEffectsTick`（降雪/融雪的真正落点）+ 水面结冰组件。
+  `SteadyEnvironmentEffectsTick`（降雪/融雪的真正落点）+ `Map.tempTerrain.Tick()`（原版河流/湖泊结冰与融冰，
+  `TempTerrainManager.Tick` → `FreezeManager`）+ 水面结冰组件。
 - 0% 凝固与休眠图不动；其余图级系统（电力网 / 野生生成 / 事件）仍按降频节奏。
 - **旧版 Visual Compat 互斥**：工坊上的 Waves 兼容 1.7.0 自带同名白名单；检测到它就整体让位，
   避免同一 tick 补跑两遍（Waves 重新发布后自动接管）。
@@ -262,7 +263,7 @@ RimExodus 会按「降频地图 tick 比例」跳过邻图的一部分 `MapPreTi
 | 实验：虚空暗影 quad | 关 | 实测有时让整片视野变黑，原因未定 |
 | 实验：虚空光照 quad | 关 | 开/关对比结果有反复，原因未定 |
 | 天气 / 温度 / 风 全速 tick | 开 | 被降频跳过的 tick 里补跑天气/温度/风 + `SteadyEnvironmentEffectsTick`；邻图雪与天气不再慢 N 倍（2026-12-13 自 Waves 迁入） |
-| 水面结冰 全速 tick | 开 | 被降频跳过的 tick 里补跑水面结冰组件（WR `Vereisung` 等） |
+| 水面结冰 全速 tick | 开 | 被降频跳过的 tick 里补跑原版河流/湖泊结冰与融冰（`Map.tempTerrain.Tick`）与结冰组件（WR `Vereisung` 等） |
 
 > 写死常开、设置页没有开关的功能：顶点裁决、运行时镜像、污物镜像、影子只读、建筑过滤、
 > void 实体清理、点击归属、点击精度、焦点三规则、信件防刷屏、切图预热、自动铺图（环数 0 可关）。完整清单见

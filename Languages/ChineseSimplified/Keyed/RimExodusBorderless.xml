@@ -47,7 +47,7 @@
   <RimExodusBorderless_SettingsWhitelistWeatherLabel>天气 / 温度 / 风 全速 tick</RimExodusBorderless_SettingsWhitelistWeatherLabel>
   <RimExodusBorderless_SettingsWhitelistWeatherTip>RimExodus 按「降频地图 tick 比例」跳过邻图的一部分 tick，天气 / 积雪也会跟着慢 N 倍（下雪时邻图雪深不动）。\n\n开启后（默认），被跳过的 tick 里只补跑风、温度、WeatherManagerTick、WeatherDeciderTick 和 SteadyEnvironmentEffectsTick（降雪/融雪的真正落点）；其余图级系统（电力网、野生生成、事件）仍按降频节奏。0% 凝固与休眠图不动。默认：开。</RimExodusBorderless_SettingsWhitelistWeatherTip>
   <RimExodusBorderless_SettingsWhitelistWaterLabel>水面结冰 全速 tick</RimExodusBorderless_SettingsWhitelistWaterLabel>
-  <RimExodusBorderless_SettingsWhitelistWaterTip>被降频跳过的 tick 里补跑水面结冰组件（Weather Reimagined 的 Vereisung 等，按类型名匹配 Freeze / Ice / Eis）：邻图的湖面 / 海面能按温度正常结冰。默认：开。</RimExodusBorderless_SettingsWhitelistWaterTip>
+  <RimExodusBorderless_SettingsWhitelistWaterTip>被降频跳过的 tick 里补跑原版河流/湖泊结冰与融冰（Map.tempTerrain.Tick 的 FreezeManager，Odyssey 生效），以及结冰组件（Weather Reimagined 的 Vereisung 等，按类型名匹配 Freeze / Ice / Eis）：邻图的河面 / 湖面 / 海面能按温度正常结冰、融冰。默认：开。</RimExodusBorderless_SettingsWhitelistWaterTip>
 
   <RimExodusBorderless_SettingsAutoLoadRingLabel>自动加载环数（当前 {0} 环；0=不预生成，1=只补一圈）</RimExodusBorderless_SettingsAutoLoadRingLabel>
 

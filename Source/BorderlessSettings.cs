@@ -63,7 +63,8 @@ namespace RimExodusBorderless
         public bool whitelistWeather = true;
 
         /// <summary>
-        /// 水面结冰 全速 tick（默认开）：被降频跳过时补跑水面结冰组件
+        /// 水面结冰 全速 tick（默认开）：被降频跳过时补跑原版河流/湖泊结冰与融冰
+        /// （<c>Map.tempTerrain.Tick()</c> → <c>FreezeManager</c>，Odyssey 生效），以及结冰组件
         /// （Weather Reimagined 的 <c>Vereisung</c> 等，按类型名匹配 Freeze/Ice/Eis）。
         /// </summary>
         public bool whitelistWater = true;

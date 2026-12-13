@@ -21,6 +21,7 @@ namespace RimExodusBorderless
     /// 此时只补跑白名单子系统，其余图级系统（powerNet / 野生生成 / 事件）仍按降频节奏走：
     ///   PreTick : 风 + 温度（结冰/融雪依赖温度）
     ///   PostTick: WeatherManagerTick + WeatherDeciderTick + SteadyEnvironmentEffectsTick（降雪/融雪的真正落点）
+    ///             + Map.tempTerrain.Tick（原版河流/湖泊结冰与融冰：TempTerrainManager.Tick → FreezeManager）
     ///             + 水面结冰组件（MapComponent 名字含 Vereisung / Freeze / Eis / Ice）
     /// 0% 凝固与休眠图不动（尊重"冻结"原意）。
     ///
@@ -187,7 +188,20 @@ namespace RimExodusBorderless
             }
 
             if (settings.whitelistWater)
+            {
+                // 原版河流/湖泊结冰不经过 SteadyEnvironmentEffectsTick：Map.MapPostTick 之后调用
+                // Map.tempTerrain.Tick() → TempTerrainManager.Tick() → FreezeManager.DoCellSteadyEffects
+                // → ThinIce 逐格冻结 / 融冰（仅 Odyssey 生效）。不补这一条，降频图的河面/湖面结冰会慢 N 倍。
+                try
+                {
+                    if (map.tempTerrain != null) map.tempTerrain.Tick();
+                }
+                catch (Exception error)
+                {
+                    if (!errorLogged) { errorLogged = true; Log.Warning("[RimExodus.Borderless] temp terrain tick failed: " + error); }
+                }
                 TickWaterComponents(map);
+            }
         }
 
         private static void TickWaterComponents(Map map)
