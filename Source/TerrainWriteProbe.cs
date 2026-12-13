@@ -216,14 +216,41 @@ namespace RimExodusBorderless
                     for (var i = 0; i < maps.Count; i++)
                         if (maps[i]?.terrainGrid == __instance) { map = maps[i]; break; }
                 var gen = MapGenerator.mapBeingGenerated;
-                Append("SETTERRAIN frame=" + Time.frameCount
-                       + " map=" + (map?.uniqueID.ToString() ?? "?")
-                       + " tile=" + (map?.Tile.ToString() ?? "?")
-                       + " cell=" + c
-                       + " -> " + (newTerr?.defName ?? "null")
-                       + " gen=" + (gen?.uniqueID.ToString() ?? "-") + "\n");
+                // 跨图写入（写的是别的图，或该图不是正在生成的那个）才抓调用栈：正常生成期每格都会写，抓栈太贵。
+                var crossMap = gen != null && map != null && map.uniqueID != gen.uniqueID;
+                var sb = new System.Text.StringBuilder();
+                sb.Append("SETTERRAIN frame=").Append(Time.frameCount)
+                  .Append(" map=").Append(map?.uniqueID.ToString() ?? "?")
+                  .Append(" tile=").Append(map?.Tile.ToString() ?? "?")
+                  .Append(" cell=").Append(c)
+                  .Append(" -> ").Append(newTerr?.defName ?? "null")
+                  .Append(" gen=").Append(gen?.uniqueID.ToString() ?? "-");
+                if (crossMap) sb.Append(" caller=").Append(Caller());
+                sb.Append("\n");
+                Append(sb.ToString());
             }
             catch { }
+        }
+
+        // 只取我们这层之外的 3 帧，用来"指名写入者"（例如 SeamLiveMirror / VertexPatch / RE）
+        private static string Caller()
+        {
+            try
+            {
+                var st = new System.Diagnostics.StackTrace(false);
+                var parts = new List<string>();
+                for (var i = 0; i < st.FrameCount && parts.Count < 3; i++)
+                {
+                    var m = st.GetFrame(i)?.GetMethod();
+                    if (m == null) continue;
+                    var name = m.DeclaringType?.Name + "." + m.Name;
+                    if (name.StartsWith("TerrainWriteProbe")) continue;
+                    if (name.StartsWith("TerrainGrid.SetTerrain")) continue;
+                    parts.Add(name);
+                }
+                return string.Join(" <- ", parts);
+            }
+            catch { return "?"; }
         }
 
         private static void FinalizeInitPostfix(Map __instance)
