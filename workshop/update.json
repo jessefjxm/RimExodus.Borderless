@@ -1,0 +1,25 @@
+[
+  {
+    "folder": "RimExodusBorderless",
+    "packageId": "RimExodus.Borderless",
+    "name_en": "RimExodus Borderless — 无边世界",
+    "name_zh": "RimExodus Borderless — 无边世界",
+    "preview": "D:\\工作综合区\\rimworld-mod-lab\\src\\RimExodusBorderless\\About\\preview.png",
+    "description_en": "D:\\工作综合区\\rimworld-mod-lab\\src\\RimExodusBorderless\\workshop\\description-en.txt",
+    "description_zh": "D:\\工作综合区\\rimworld-mod-lab\\src\\RimExodusBorderless\\workshop\\description-zh.txt",
+    "note_en": "Content update: tick whitelist for weather / snow / ice — neighbour maps now snow, freeze and thaw in sync; the mod description was rewritten for players.",
+    "note_zh": "内容更新：天气 / 积雪 / 结冰的 tick 白名单（邻图同步下雪、结冰、化冰）；说明改为玩家向。",
+    "workshopDeps": [
+      "2009463077",
+      "3830299150",
+      "3790423611"
+    ],
+    "repoAbout": "D:\\工作综合区\\rimworld-mod-lab\\src\\RimExodusBorderless\\About",
+    "publishedFileId": "3848488538",
+    "tags": [
+      "Mod",
+      "1.7",
+      "1.6"
+    ]
+  }
+]

@@ -1,0 +1,22 @@
+[b]RimExodus Borderless — Endless World[/b]
+
+An add-on pack for RimExodus (Seamless World). It does not modify the base mod; it only uses its public API plus Harmony patches.
+
+[b]WHAT IT DOES[/b]
+• Maps around your colony are pre-generated 0-5 rings out, one ring at a time, so the camera always has map around it. Faction bases, quest sites, camps and already-loaded neighbours are skipped.
+• The camera pans continuously across borders inside the union of your effective maps; focus follows by three rules and the mod never forces a zoom change.
+• Seam visuals: the void ring along a seam is temporarily backfilled with the neighbour's terrain while the terrain layer is baked; the 1-2 cells at three-map vertices get a single owner; in the native renderer this pack owns sky/lighting so the sky is continuous across maps.
+• Seam content: terrain, roofs, rock, buildings and filth are mirrored to the other side; haulable items exist only once; shadow entities cannot be duplicated.
+• Safety: pawns are not kicked into a caravan at the border; cross-map melee fallbacks, special trees and "discovered area" letter spam are fixed; unmanned map groups are hidden; old saves load.
+• Weather / snow / ice: the ticks that change what the ground looks like keep running at full speed on throttled neighbour maps, so neighbour maps snow over, freeze and thaw in sync with the current map. Costs a small amount of performance; each part can be turned off in the settings.
+
+[b]SETTINGS[/b]
+One master switch plus per-feature toggles: continuous camera, hold pawns at seams, block cross-map melee fallback, skip special trees, focus-switch camera, keep the visible ring awake, hide unmanned map groups, hide the empty map you are viewing, seam void backfill, full-speed weather, full-speed water freezing, auto-load rings (0-5), neighbour section budget. Two visual experiments and two whole-map generation debug toggles are off by default.
+
+[b]REQUIRES[/b]
+Harmony, RimExodus Framework and RimExodus — Seamless World (see dependencies).
+RimExodus must run with the REF map backend (frameworkBackendEnabled=true) and high-compatibility native neighbour rendering (nativeNeighborRendering=true). The legacy backend is fallback only; seam/rendering issues on legacy are out of scope (not guaranteed, not fixed).
+
+[b]SOURCE[/b]
+https://github.com/jessefjxm/RimExodus.Borderless
+License: MIT
