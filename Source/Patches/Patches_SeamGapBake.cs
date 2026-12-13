@@ -358,21 +358,31 @@ namespace RimExodusBorderless
                 return false;
             }
 
-            // 2026-12-06：两片海之间的缝里，`NearestTerrainFor` 常常拿到最近的一块**岸边陆地**，
-            // 垫上去就是海面上的一排不透明暗块，还会盖住邻图涌来的浪（用户两次实机就是这个）。
-            // 只要这一格周围 5×5 的水格不少于陆格，就改垫水 —— 暗块消失、邻图的浪就能露出来。
+            // 2026-12-13（bug108/109）：**只有邻图真的给出了地形才垫底**。
+            // 之前这里在邻图采样全空（邻图那一圈还是 void / 尚未生成）时会退到
+            // `NearestWaterFor(cell)`（BFS 找最近的水）与 `NearestTerrainFor(cell)`（BFS 找最近的地形，
+            // 常常是一块岩石）——于是本图六边形外那一圈卷积带被整段写成"水"和"岩块"，
+            // 表现为读档/邻图加载后突然出现的**矩形深海**与**海里突兀的岩石**（用户 bug108 右上/左下、bug109）。
+            // 这块区域本来由邻图自己绘制覆盖；邻图没给地形就不该由本图猜。
+            if (waterCover == null && solidCover == null)
+            {
+                return false;
+            }
+
             if (LooksLikeSea(cell))
             {
-                var water = waterCover ?? NearestWaterFor(cell);
-                if (water != null)
+                // 只允许用**邻图真实给出的水**，不再用 BFS 最近水（那会在纯陆/纯 void 段里凭空造海）。
+                if (waterCover != null)
                 {
-                    backdrop = water;
+                    backdrop = waterCover;
                     return true;
                 }
             }
 
-            backdrop = solidCover ?? waterCover ?? NearestTerrainFor(cell);
-            return backdrop != null;
+            if (solidCover != null) { backdrop = solidCover; return true; }
+            if (waterCover != null) { backdrop = waterCover; return true; }
+            // 邻图没有地形可给：不垫底（保持 void），由邻图自己的绘制覆盖。
+            return false;
         }
 
     }

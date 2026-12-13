@@ -90,6 +90,11 @@ namespace RimExodusBorderless
             // 2026-12-08 接缝顶点裁决 + 全球海岸线（Phase 1/2）。两者都只影响之后新生成的地图。
             VertexPatch.Install(harmony);
             GlobalCoast.Install(harmony);
+            // 2026-12-13：海岸/接缝**生成期**取证探针（默认关，`<savedatafolder>\rex-coast-probe.txt` 开启）。
+            // 只读 + 只写报告文件；不挂就不产生任何开销，挂上但门控关时也只每 180 帧一次 File.Exists。
+            CoastGenProbe.Install(harmony);
+            // 2026-12-13（bug109）：机制无关的地形**持久写入**探针（门控 <savedatafolder>\rex-terrain-writes.txt）。
+            TerrainWriteProbe.Install(harmony);
             SeamBuildingFilter.Install(harmony);
             VoidThingCleanup.Install(harmony);
             SeamBandFilthMirror.Install(harmony);

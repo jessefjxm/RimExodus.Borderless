@@ -206,7 +206,16 @@ namespace RimExodusBorderless
             try { map = mapOfGrid(__instance); }
             catch { return; }
             if (map == null || map.Disposed || map.IsPocketMap || !map.Tile.Valid) return;
-            if (!finalizedMaps.Contains(map.uniqueID)) return;   // 生成期不动手
+
+            // 2026-12-13（bug109/112/113 定因，实证 93MB 写入日志）：
+            // 生成器自己的 `SetTerrain` **不是玩家改动**，绝不能镜像到别的图。
+            // 旧守卫只看 `finalizedMaps`，而邻图在 `MapGenerator` 生成期间就已经在里面了，
+            // 于是邻图 genstep 的几万次写入被抄进家图（实测：neighbour 生成期写家图
+            // 13705 次，其中 WaterOceanDeep 2114 / Shallow 1947 / Sand 1756，
+            // 对应家图深水 13961→17201、土壤 11553→9082）。
+            if (map == MapGenerator.mapBeingGenerated) return;
+
+            if (!finalizedMaps.Contains(map.uniqueID)) return;   // 非生成期也要求已 finalize
             if (voidDef == null) voidDef = DefDatabase<TerrainDef>.GetNamedSilentFail(VoidDefName);
             if (voidDef != null && newTerr == voidDef) return;   // void 是"多边形外"的标记，不跨图复制
 
