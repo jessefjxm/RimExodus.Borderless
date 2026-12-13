@@ -31,6 +31,7 @@ RimExodus（Seamless World）的配套扩展包：不改动主 mod 的任何文�
 【设置】总开关 / 连续摄像头 / 接缝垫底（可做性能 A/B）/ 视野空洞补画 / 殖民者栏隐藏无人图 / 连当前空图一起隐藏 / 接缝扣留 / 过缝不闪 / 家园一圈保活 / 自动加载环数(0–5) / 聚焦跟随 / 规范化邻居偏移，另有**两个**默认关闭的实验项（虚空暗影 quad、虚空光照 quad）。除实验项外默认全开，均可单独关闭做 A/B。
 
 需要同时启用 RimExodus Framework 与 RimExodus — Seamless World（1.6 / 1.7）。
+【支持范围】RimExodus 需开启「使用 REF 地图底层」+「高兼容性原版邻图渲染」；legacy 只作回退，legacy 下的接缝/渲染问题不在支持范围（不保证、不修）。
 许可证：MIT。源码仓库：https://github.com/jessefjxm/RimExodus.Borderless
 
 CORE: never see the black void again — wherever the camera goes, there is map, so the world really does feel endless.
@@ -46,6 +47,7 @@ ADDS: background generation of the surrounding ring of blank tile maps (0-5 ring
 FIXES frame-level rendering defects: the dark band / bright line along a seam (void cells are backfilled with the covering neighbor's terrain only while the terrain layer is baked - the save file, pathfinding and terrain data are untouched); a full-black frame on mid-frame map switches (RimExodus Framework 1.0.8+ now owns the frame transaction); missing render plans and missing maps on dormancy flips; the rolling deletion of the ring around the player home when the last pawn dies; and the "10 jobs in one tick" / "Accessing player start spot" error floods.
 
 Requires RimExodus Framework and RimExodus — Seamless World (1.6 / 1.7).
+SUPPORT SCOPE: RimExodus must run with the REF map backend (frameworkBackendEnabled=true) and high-compatibility native neighbor rendering (nativeNeighborRendering=true). The legacy backend is fallback only; seam/rendering issues on legacy are out of scope (not guaranteed, not fixed).
 License: MIT. Source: https://github.com/jessefjxm/RimExodus.Borderless</description>
   <modVersion>1.1.0</modVersion>
   <supportedVersions>

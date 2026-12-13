@@ -349,6 +349,13 @@ namespace RimExodusBorderless
             }
             listing.Gap(6f);
 
+            // 2026-12-13：这两项只是“整图生成确定性”调试项，不是接缝一致性功能；
+            // 单独分组，避免以后又被当成“不开发缝就对不上”的必备开关。
+            listing.Gap(12f);
+            listing.Label("RimExodusBorderless_SettingsDebugHeader".Translate());
+            listing.Label("RimExodusBorderless_SettingsDebugNote".Translate());
+            listing.Gap(6f);
+
             CheckRow(listing, "RimExodusBorderless_SettingsDetWorldGenLabel",
                 "RimExodusBorderless_SettingsDetWorldGenTip",
                 v => Settings.deterministicWorldGen = v, Settings.deterministicWorldGen);
