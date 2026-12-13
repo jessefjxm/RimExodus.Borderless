@@ -48,6 +48,9 @@ RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExod
 | **接缝内容** | 两边是同一个世界，不是两张各画各的 | 地形/屋顶/岩/建筑/污物厚度镜像、污物补齐、物品只留一份、影子只读、建筑过滤、void 清理 |
 | **防呆** | 不红字、不刷屏、不被踢出地图 | 接缝扣留、跨图近战兜底、特殊树、信件防刷屏、殖民者栏隐藏空图、旧档空壳、中文名 |
 
+> 另有 **降频地图的 tick 白名单**（2026-12-13 自视觉兼容包迁入，`Source/TickWhitelist.cs`）：被 RimExodus
+> 降频跳过的 tick 里补跑天气 / 温度 / 风 / 积雪 / 结冰，邻图下雪时雪深照样增长（见 §一.11）。
+
 ### 你这套配置里，谁在干活
 
 | 层 | 谁 |
@@ -188,6 +191,20 @@ RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExod
 `Languages/ChineseSimplified/DefInjected/` 给本体可见 Def 补中文；`MapParent_SeamlessTile.Label` 在 C# 里硬编码，
 DefInjected 改不到，所以另有 `Patches_LabelOverride.cs`（getter Postfix → Keyed 词条）。
 
+### 11. 降频地图的 tick 白名单（`Source/TickWhitelist.cs`，2026-12-13 自 Waves 兼容包迁入）
+
+RimExodus 会按「降频地图 tick 比例」跳过邻图的一部分 `MapPreTick` / `MapPostTick`，天气 / 积雪 / 结冰
+随之慢 N 倍（下雪时邻图雪深不动）。这是**模拟层**问题，不是视觉层，所以归 Borderless：
+
+- 两条降频路径都认：主 mod 的 `SeamlessTickThrottle`、框架后端的 `MapTickRates.AllowsMap`；
+  Prefix 跳过原方法时本包的 **Postfix 仍执行**，只补白名单子系统。
+- PreTick：风 + 温度；PostTick：`WeatherManagerTick` + `WeatherDeciderTick` +
+  `SteadyEnvironmentEffectsTick`（降雪/融雪的真正落点）+ 水面结冰组件。
+- 0% 凝固与休眠图不动；其余图级系统（电力网 / 野生生成 / 事件）仍按降频节奏。
+- **旧版 Visual Compat 互斥**：工坊上的 Waves 兼容 1.7.0 自带同名白名单；检测到它就整体让位，
+  避免同一 tick 补跑两遍（Waves 重新发布后自动接管）。
+- 两个开关：`whitelistWeather`（默认开）、`whitelistWater`（默认开）；受总开关门控。
+
 ---
 
 ## 二、主要接管点（完整功能地图见 `docs/design/borderless-feature-map.md`）
@@ -241,6 +258,8 @@ DefInjected 改不到，所以另有 `Patches_LabelOverride.cs`（getter Postfix
 | 确定性世界生成 | 开 | 世界坐标 + 固定噪声链；只影响之后新生成的地图 |
 | 实验：虚空暗影 quad | 关 | 实测有时让整片视野变黑，原因未定 |
 | 实验：虚空光照 quad | 关 | 开/关对比结果有反复，原因未定 |
+| 天气 / 温度 / 风 全速 tick | 开 | 被降频跳过的 tick 里补跑天气/温度/风 + `SteadyEnvironmentEffectsTick`；邻图雪与天气不再慢 N 倍（2026-12-13 自 Waves 迁入） |
+| 水面结冰 全速 tick | 开 | 被降频跳过的 tick 里补跑水面结冰组件（WR `Vereisung` 等） |
 
 > 写死常开、设置页没有开关的功能：顶点裁决、全球海岸线、运行时镜像、污物镜像、影子只读、建筑过滤、
 > void 实体清理、点击归属、点击精度、焦点三规则、信件防刷屏、切图预热、自动铺图（环数 0 可关）。完整清单见

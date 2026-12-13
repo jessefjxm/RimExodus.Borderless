@@ -41,10 +41,15 @@
   <RimExodusBorderless_SettingsHideVoidLightingLabel>Experimental: drop the lighting quads over void</RimExodusBorderless_SettingsHideVoidLightingLabel>
   <RimExodusBorderless_SettingsHideVoidLightingTip>The lighting overlay layer paves the whole section, void cells included; void cells have no real terrain or glow data, so their quads come out near-black and show as a dark band with a bright line at the map border. This experimental switch removes only the triangles whose centre lies on a void cell, on seamless tile maps only.\n\nResults in testing were inconsistent, so it is OFF by default. Default: off.</RimExodusBorderless_SettingsHideVoidLightingTip>
 
+  <RimExodusBorderless_SettingsTickWhitelistLabel>Throttled-map tick whitelist (weather, snow and ice keep pace)</RimExodusBorderless_SettingsTickWhitelistLabel>
+  <RimExodusBorderless_SettingsWhitelistWeatherLabel>Full-speed weather / temperature / wind</RimExodusBorderless_SettingsWhitelistWeatherLabel>
+  <RimExodusBorderless_SettingsWhitelistWeatherTip>RimExodus skips a share of each neighbour map's ticks according to its "throttled map tick percentage", so weather and snowfall advance N times slower (while it snows, a neighbour's snow depth does not move).\n\nWhen enabled (default), the skipped ticks only run wind, temperature, WeatherManagerTick, WeatherDeciderTick and SteadyEnvironmentEffectsTick (where snow depth is actually added); all other map-level systems (power nets, wild spawning, incidents) keep the throttled pace. 0% frozen maps and dormant maps are left alone. Default: on.</RimExodusBorderless_SettingsWhitelistWeatherTip>
+  <RimExodusBorderless_SettingsWhitelistWaterLabel>Full-speed water freezing</RimExodusBorderless_SettingsWhitelistWaterLabel>
+  <RimExodusBorderless_SettingsWhitelistWaterTip>On ticks skipped by the throttle, tick water-freezing components (Weather Reimagined's Vereisung and the like, matched by type name Freeze / Ice / Eis): lakes and seas on neighbouring maps freeze at the normal rate. Default: on.</RimExodusBorderless_SettingsWhitelistWaterTip>
+
   <RimExodusBorderless_SettingsAutoLoadRingLabel>Auto-load rings (currently {0}; 0 = don't pre-generate, 1 = one ring)</RimExodusBorderless_SettingsAutoLoadRingLabel>
 
   <RimExodusBorderless_SettingsNote>Everything here is also gated by the master switch above. Auto-generated surrounding maps, the continuous camera and the colonist-bar filter are on by default; each has its own toggle.</RimExodusBorderless_SettingsNote>
 
   <RimExodusBorderless_SeamlessTileMapLabel>Seamless Tile Map</RimExodusBorderless_SeamlessTileMapLabel>
 </LanguageData>
-

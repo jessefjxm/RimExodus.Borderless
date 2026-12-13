@@ -19,6 +19,8 @@ namespace RimExodusBorderless
     /// ③ 连续摄像头：<see cref="CameraRange"/> + <see cref="Patches_CameraDriver"/>。
     /// ④ 接缝扣留（可关）：<see cref="Patch_SeamExitHold"/>。
     /// ⑤ 接缝渲染修复（2026-12 移植）：接缝 void 垫底 / 空洞暗影 / void 光照层。
+    /// ⑥ 降频地图的 tick 白名单（2026-12-13 自 Waves 兼容包迁入）：被降频跳过的 tick 里补跑
+    ///    天气/温度/风/积雪/结冰，邻图的雪与冰不再慢 N 倍。
     /// 另外附带 RimExodus 世界对象的简体中文词条（见 Languages/ChineseSimplified/DefInjected）。
     ///
     /// 完整功能地图（五块：铺图 / 镜头 / 接缝视觉 / 接缝内容 / 防呆）与 native owner 分工见
@@ -104,7 +106,8 @@ namespace RimExodusBorderless
             Log.Message("[RimExodus.Borderless] build=backport-1.1.0");
             RenderBackend.LogStartup();
             Log.Message("[RimExodus.Borderless] loaded. GetPatchedMethods: "
-                + harmony.GetPatchedMethods().Count() + " methods.");
+                + harmony.GetPatchedMethods().Count() + " methods; tickWeather=" + Settings.whitelistWeather
+                + " tickWater=" + Settings.whitelistWater + ".");
         }
 
         /// <summary>
@@ -307,6 +310,16 @@ namespace RimExodusBorderless
             CheckRow(listing, "RimExodusBorderless_SettingsHideVoidLightingLabel",
                 "RimExodusBorderless_SettingsHideVoidLightingTip",
                 v => Settings.hideVoidLighting = v, Settings.hideVoidLighting);
+
+            // 2026-12-13 自 Waves 兼容包迁入：邻图被降频跳过的 tick 里补跑天气/雪/结冰。
+            listing.GapLine();
+            listing.Label("RimExodusBorderless_SettingsTickWhitelistLabel".Translate());
+            CheckRow(listing, "RimExodusBorderless_SettingsWhitelistWeatherLabel",
+                "RimExodusBorderless_SettingsWhitelistWeatherTip",
+                v => Settings.whitelistWeather = v, Settings.whitelistWeather);
+            CheckRow(listing, "RimExodusBorderless_SettingsWhitelistWaterLabel",
+                "RimExodusBorderless_SettingsWhitelistWaterTip",
+                v => Settings.whitelistWater = v, Settings.whitelistWater);
 
             listing.Label("RimExodusBorderless_SettingsAutoLoadRingLabel".Translate(Settings.autoLoadRing));
             var ringRow = listing.GetRect(30f);

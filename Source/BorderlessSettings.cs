@@ -53,6 +53,21 @@ namespace RimExodusBorderless
         /// 补画不生效——那条路径由 REF 的渲染计划接管。
         /// </summary>
 
+        // ===== 降频地图的 tick 白名单（2026-12-13 自 Waves 兼容包迁入，归属 Borderless） =====
+
+        /// <summary>
+        /// 天气 / 温度 / 风 全速 tick（默认开）：被 RimExodus 降频跳过的 MapPre/PostTick 里补跑
+        /// 风、温度、WeatherManagerTick、WeatherDeciderTick 以及 <c>SteadyEnvironmentEffectsTick</c>
+        /// （降雪/融雪的真正落点）。邻图降雪/融雪/天气推进不再慢 N 倍。0% 凝固与休眠图不动。
+        /// </summary>
+        public bool whitelistWeather = true;
+
+        /// <summary>
+        /// 水面结冰 全速 tick（默认开）：被降频跳过时补跑水面结冰组件
+        /// （Weather Reimagined 的 <c>Vereisung</c> 等，按类型名匹配 Freeze/Ice/Eis）。
+        /// </summary>
+        public bool whitelistWater = true;
+
         // ===== 交互 =====
 
         /// <summary>
@@ -224,6 +239,9 @@ namespace RimExodusBorderless
             Scribe_Values.Look(ref seamBakeEnabled, "seamBakeEnabled", true);
             Scribe_Values.Look(ref hideHoleShadow, "hideHoleShadow", false);
             Scribe_Values.Look(ref hideVoidLighting, "hideVoidLighting", false);
+            // 2026-12-13 自 Waves 兼容包迁入。
+            Scribe_Values.Look(ref whitelistWeather, "whitelistWeather", true);
+            Scribe_Values.Look(ref whitelistWater, "whitelistWater", true);
             Scribe_Values.Look(ref continuousCamera, "continuousCamera", true);
             Scribe_Values.Look(ref holdPawnAtSeam, "holdPawnAtSeam", true);
             Scribe_Values.Look(ref focusSwitchCamera, "focusSwitchCamera", true);
