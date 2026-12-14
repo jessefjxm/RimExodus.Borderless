@@ -212,18 +212,7 @@ namespace RimExodusBorderless
             {
             }
 
-            // 2026-12-14：`IsPlayerHome` 会懒写 GravshipUtility 的静态字典；读档在 LongEventHandler 的
-            // 后台线程里执行，与主线程并发时 .NET 10 抛非并发集合保护，整次读档失败并黑屏。
-            // 后台线程直接当作“非家园图”（读档线程里的加载圈判定本来也没有意义），主线程照旧。
-            if (!Verse.UnityData.IsInMainThread) return false;
-            try
-            {
-                if (map.IsPlayerHome) return true;
-            }
-            catch (System.InvalidOperationException)
-            {
-                return false;
-            }
+            if (map.IsPlayerHome) return true;
             var player = Faction.OfPlayerSilentFail;
             if (player == null || map.mapPawns == null) return false;
             try
