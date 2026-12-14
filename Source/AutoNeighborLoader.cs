@@ -212,7 +212,16 @@ namespace RimExodusBorderless
             {
             }
 
-            if (map.IsPlayerHome) return true;
+            try
+            {
+                if (map.IsPlayerHome) return true;
+            }
+            catch (System.InvalidOperationException)
+            {
+                // 2026-12-14：`IsPlayerHome` 会懒写 GravshipUtility 的静态字典；非主线程并发时 .NET 10
+                // 会抛非并发集合保护。读档路径已在 Prewarm 入口按主线程过滤，这里是最后一道防线。
+                return false;
+            }
             var player = Faction.OfPlayerSilentFail;
             if (player == null || map.mapPawns == null) return false;
             try

@@ -33,6 +33,12 @@ namespace RimExodusBorderless
         private static void Postfix(Map value)
         {
             if (!BorderlessSettings.MasterEnabled) return;
+            // 2026-12-14 实测：读档在 LongEventHandler 的后台线程里执行 `Game.set_CurrentMap`，
+            // 这里的预热带会读 `Map.IsPlayerHome` → `GravshipUtility.PlayerHasGravEngine` 的静态字典；
+            // 与主线程并发时 .NET 10 抛 "non-concurrent collections must have exclusive access"，
+            // 整次读档失败（错误处理随后把游戏送回主菜单，画面一片黑）。预热只服务“切图那一帧”，
+            // 读档时跳过没有副作用；主线程的常规切图照旧执行。
+            if (!Verse.UnityData.IsInMainThread) return;
             // 2026-11-29 实测：手动调用 MapDrawer.MapMeshDrawerUpdate_First() 会在切图时抛
             // NullReferenceException（它依赖原生 Update 流程里已就绪的状态），已放弃这条路。
             if (value != null)
@@ -72,6 +78,8 @@ namespace RimExodusBorderless
         private static void Prefix(Map value)
         {
             if (!BorderlessSettings.MasterEnabled) return;
+            // 同 Postfix：读档线程不碰预热带（邻居图/镜头缓存都在主线程才有意义）。
+            if (!Verse.UnityData.IsInMainThread) return;
             if (value == null) return;
             var current = Find.CurrentMap;
             if (current == null || current == value || value.Disposed) return;
