@@ -225,24 +225,48 @@ namespace RimExodusBorderless
             // native 的 CollectViews 在切图后的下一次 BeginFrame 收集新 host 的计划；
             // 它按 SeamlessDormancyManager.IsDormant 跳过邻图。切图前先把新 host 的邻圈唤醒，
             // 保证第一帧计划就包含邻居，而不是等 60 帧一次的周期唤醒。
+#if RIMEXODUS_DEV_PROBES
+            var probeWake = FrameTimingProbe.FocusWakeBegin();
+#endif
             if (RenderBackend.Native) VisibleRingGuard.EnsureRingAwake(target);
+#if RIMEXODUS_DEV_PROBES
+            FrameTimingProbe.FocusWakeEnd(probeWake);
+#endif
 
             // 走原版 setter：它负责休眠唤醒、殖民者栏刷新、地图 UI 通知等一整套切图语义。
             // 原生相机位置随后覆盖为"同一世界位置在新图坐标系里的坐标"。
             // 告诉 FrameRepair：这次是保持世界位置的连续过缝，不要再按"视野没覆盖"把镜头甩回记忆位置。
+#if RIMEXODUS_DEV_PROBES
+            var probeSet = FrameTimingProbe.FocusSetBegin();
+#endif
             FrameRepair.MarkPreservedCameraSwitch();
             Current.Game.CurrentMap = target;
             driver.SetRootPosAndSize(newPos, size);
             CameraPan.ApplyToTransform(driver);
             CameraPan.InvalidateViewRect();
+#if RIMEXODUS_DEV_PROBES
+            FrameTimingProbe.FocusSetEnd(probeSet);
+#endif
             // setter 里的 Prewarm 用的是切图前镜头（目标图坐标系的旧位置）；这里按切图后的
             // 新镜头再预热目标 section，避免切图当帧新图地形还没重建（2026-12-08 bug41 的闪一下）。
             var view = driver.CurrentViewRect;
+#if RIMEXODUS_DEV_PROBES
+            var probePrewarm = FrameTimingProbe.FocusPrewarmBegin();
+#endif
             if (view.Width > 0 && view.Height > 0)
                 Patch_CurrentMap_Prewarm.PrewarmView(target, view);
+#if RIMEXODUS_DEV_PROBES
+            FrameTimingProbe.FocusPrewarmEnd(probePrewarm);
+#endif
             // 切图后立刻按新 host/新镜头重收集渲染计划；否则切图帧可能还画上一帧的旧计划，
             // 表现为左侧邻图整块黑/场景偏移一帧（2026-12-08 bug41）。
+#if RIMEXODUS_DEV_PROBES
+            var probeRecollect = FrameTimingProbe.FocusRecollectBegin();
+#endif
             FrameRepair.RecollectPlansForFocusSwitch();
+#if RIMEXODUS_DEV_PROBES
+            FrameTimingProbe.FocusRecollectEnd(probeRecollect);
+#endif
 
             if (CameraRange.ProbeEnabled && Find.TickManager != null
                 && Find.TickManager.TicksGame - lastLogTick >= 120)

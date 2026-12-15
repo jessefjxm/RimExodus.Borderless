@@ -181,6 +181,14 @@ RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExod
 - **进图/镜头移动时唤醒休眠邻圈**：进图唤醒一次，镜头移动时每 60 帧补一次；手动休眠的尊重不动。
 - **靠近接缝提前解冻对端**：玩家 pawn 距边界 ≤12 格时，把那个方向的邻图从降频里解出来，
   并补唤醒它自己的休眠邻圈——避免"到空图才闪、回有 pawn 的图不闪"的不对称。
+- **native 几何第二圈预唤醒并保持（2026-12-15 bug211 过图焦点切换卡顿）**：native 邻图合成的
+  footprint 几何集包含 visible 图的直接邻图（geometry-only 第二圈）。`EnsureRingAwake` 与 Sleep
+  拦截把第二圈已加载图预唤醒并保持“醒着但冻结”（`FreezeInstead`），避免切焦点或休眠扫描时
+  WAKE/SLEEP 改变几何集、导致 REF 裁切缓存整体失效重建；仅在 `RenderBackend.Native` 且正常
+  `Playing` 帧（非读档/长事件窗口）生效，legacy 保持原行为，手动休眠仍尊重。
+  回退：设置 `keepVisibleRingAwake=false` 关闭整个邻圈保活；或放置 `%TEMP%\rex-no-geometry-ring`
+  临时关闭第二圈（默认不写文件，启动读取一次）。副作用是第二圈图从休眠变为 RE 降频（默认 50%）
+  模拟，可用该门控做 A/B。
 
 ### 9. 家园一圈保活（**已退役**，2026-12-12）
 
@@ -217,13 +225,13 @@ RimExodus 会按「降频地图 tick 比例」跳过邻图的一部分 `MapPreTi
 | 目标 | 类型 | 作用 | 设置项 |
 |---|---|---|---|
 | `CameraDriver.Update` | transpiler | 放宽 x/z 两个 clamp 成有效地图并集包围盒 | `continuousCamera` |
-| `CameraDriver.Update` | Postfix | 并集夹取 + 回焦 + 周期唤醒邻圈 + 接缝前预热 | `continuousCamera` / `keepVisibleRingAwake` / `focusSwitchCamera` |
+| `CameraDriver.Update` | Postfix | 并集夹取 + 回焦 + 周期唤醒邻圈（native 含几何第二圈预唤醒）+ 接缝前预热 | `continuousCamera` / `keepVisibleRingAwake` / `focusSwitchCamera` |
 | `Game.UpdatePlay` | Prefix | 帧起点：焦点跟随（早于 REF 冻结本帧宿主） | `continuousCamera` |
 | `Game.CurrentMap` setter | Prefix/Postfix | 切图前作废旧视野缓存、预热目标图 section、唤醒邻圈；native 下不夹镜头（世界位置由点击精度保持） | 总开关 |
 | `SectionLayer_Terrain.Regenerate` | Prefix + Postfix（手动绑定） | 接缝 void 垫底（成对绑定，Prefix 写 / Postfix 还原）；RE 有自己那份时整体让位 | `seamBakeEnabled` |
 | `SectionLayer_Terrain.Regenerate` | Postfix（手动绑定） | 实验：禁掉 void 格的 `MatBases.ShadowMask` 子网格 | `hideHoleShadow`（默认关） |
 | `SectionLayer_LightingOverlay.Regenerate` | Postfix（手动绑定） | 实验：丢掉重心落在 void 格的三角形 | `hideVoidLighting`（默认关） |
-| `SeamlessDormancyManager.Sleep` | Prefix | 可见邻图拒绝休眠（改降频冻结） | `keepVisibleRingAwake` |
+| `SeamlessDormancyManager.Sleep` | Prefix | 可见邻图及 native 几何第二圈拒绝休眠（改降频冻结；`%TEMP%\rex-no-geometry-ring` 可只关第二圈） | `keepVisibleRingAwake` |
 | `SeamlessTileManager.RemoveRollingMap` | Prefix | 家园一圈禁止滚动删除 | `keepHomeRingAlive` |
 | `SeamlessCameraFocus.TryAutoFocusOnArrival` | Prefix/Postfix | 到图自动聚焦的镜头漂移修正 | 总开关 |
 | `Pawn.ExitMap` | Prefix | 接缝扣留 | `holdPawnAtSeam` |

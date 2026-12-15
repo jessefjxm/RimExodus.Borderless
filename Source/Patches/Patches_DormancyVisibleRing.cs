@@ -32,7 +32,39 @@ namespace RimExodusBorderless
             => BorderlessSettings.MasterEnabled
                && (BorderlessMod.Settings == null || BorderlessMod.Settings.keepVisibleRingAwake);
 
-        /// <summary>map 是否属于"当前图这一帧会画的那一圈"（当前图的非休眠直接邻图）。</summary>
+        /// <summary>
+        /// 2026-12-15（bug211 切焦点单帧卡顿）：native 邻图渲染的 footprint 几何集包含
+        /// 「可见图的直接邻图」（`SeamlessNativeRendering.CollectViews` 的 geometry-only 环）。
+        /// 若这些第二圈图休眠，host 切换时它们被唤醒/睡下会改变 footprint 集 → REF 裁切缓存
+        /// 整体失效并在切图帧重建数百条 NativeMesh（首切 35ms WAKE + 207ms Build；SLEEP/WAKE
+        /// 事件也有 45–56ms 尖峰）。这里把第二圈已加载图保持为“醒着但冻结”（Throttle），
+        /// 让渲染几何集与缓存跨切换稳定；休眠判定仍尊重手动休眠。legacy 不走该几何集，保持原样。
+        /// 回退：`%TEMP%\rex-no-geometry-ring`（启动读取一次）或设置 keepVisibleRingAwake=false。
+        /// </summary>
+        internal const string GeometryRingOptOut = "rex-no-geometry-ring";
+        private static bool? geometryRingEnabled;
+
+        private static bool GeometryRingEnabled
+        {
+            get
+            {
+                if (geometryRingEnabled.HasValue) return geometryRingEnabled.Value;
+                var on = RenderBackend.Native;
+                if (on)
+                {
+                    try
+                    {
+                        on = !System.IO.File.Exists(System.IO.Path.Combine(
+                            System.IO.Path.GetTempPath(), GeometryRingOptOut));
+                    }
+                    catch { }
+                }
+                geometryRingEnabled = on;
+                return on;
+            }
+        }
+
+        /// <summary>map 是否属于“当前图这一帧会画的那一圈”（可见直接邻图）或 native footprint 的几何第二圈。</summary>
         internal static bool IsVisibleNeighbor(Map map)
         {
             if (!Enabled) return false;
@@ -45,6 +77,25 @@ namespace RimExodusBorderless
                 if (neighbors == null) return false;
                 for (var i = 0; i < neighbors.Count; i++)
                     if (neighbors[i].map == map) return true;
+                if (!GeometryRingEnabled) return false;
+                // 第二圈：visible map 的直接邻图（geometry-only）。只经由仍醒着的可见图扩一圈，
+                // 与 RE CollectViews / BuildSeamFootprints 的几何集口径一致。
+                for (var i = 0; i < neighbors.Count; i++)
+                {
+                    var direct = neighbors[i].map;
+                    if (direct == null || direct.Disposed || direct == current) continue;
+                    if (SeamlessDormancyManager.IsDormant(direct)) continue;
+                    if (direct.Tile.Valid == false || Find.WorldGrid == null) continue;
+                    var around = new System.Collections.Generic.List<RimWorld.Planet.PlanetTile>();
+                    Find.WorldGrid.GetTileNeighbors(direct.Tile, around);
+                    for (var j = 0; j < around.Count; j++)
+                    {
+                        var tile = around[j];
+                        if (!tile.Valid) continue;
+                        var parent = Find.World.worldObjects.MapParentAt(tile);
+                        if (parent?.Map == map) return true;
+                    }
+                }
             }
             catch
             {
@@ -108,6 +159,41 @@ namespace RimExodusBorderless
                     if (CameraRange.ProbeEnabled)
                         Log.Message("[RimExodus.Borderless] ring wake: map " + map.uniqueID
                                     + " was dormant but is a neighbor of current map " + current.uniqueID);
+                }
+                // 2026-12-15：native footprint 几何第二圈（visible 图的直接邻图）预唤醒并保持冻结，
+                // 避免切图帧 WAKE/休眠集合变化导致 footprint 失效与整体裁切缓存重建。
+                // 仅在正常游戏帧执行，避开读档/长事件窗口的半初始化 Map（既有 load 竞态）。
+                if (GeometryRingEnabled && Current.ProgramState == ProgramState.Playing
+                    && !LongEventHandler.ShouldWaitForEvent && Find.TickManager != null)
+                {
+                    var second = new System.Collections.Generic.List<RimWorld.Planet.PlanetTile>();
+                    for (var i = 0; i < around.Count; i++)
+                    {
+                        var tile = around[i];
+                        if (!tile.Valid) continue;
+                        var parent = Find.World.worldObjects.MapParentAt(tile);
+                        var direct = parent?.Map;
+                        if (direct == null || direct.Disposed || direct == current) continue;
+                        if (SeamlessDormancyManager.IsDormant(direct)) continue;
+                        if (!direct.Tile.Valid) continue;
+                        second.Clear();
+                        Find.WorldGrid.GetTileNeighbors(direct.Tile, second);
+                        for (var j = 0; j < second.Count; j++)
+                        {
+                            var tile2 = second[j];
+                            if (!tile2.Valid) continue;
+                            var map2 = Find.World.worldObjects.MapParentAt(tile2)?.Map;
+                            if (map2 == null || map2.Disposed || map2 == current || map2 == direct) continue;
+                            if (!SeamlessDormancyManager.IsDormant(map2)) continue;
+                            if (SeamlessDormancyManager.IsManuallyDormant(map2)) continue;
+                            SeamlessDormancyManager.Wake(map2, "geometry neighbor ring (Borderless ring prewake)");
+                            FreezeInstead(map2);
+                            if (CameraRange.ProbeEnabled)
+                                Log.Message("[RimExodus.Borderless] ring prewake: map " + map2.uniqueID
+                                            + " was dormant geometry neighbor of map " + direct.uniqueID
+                                            + " (current " + current.uniqueID + ")");
+                        }
+                    }
                 }
             }
             catch (Exception ex)

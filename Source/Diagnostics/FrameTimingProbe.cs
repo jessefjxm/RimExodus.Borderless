@@ -1,6 +1,6 @@
 // dev-only（-p:DevProbes=true）：逐帧 wall time + 切图帧分段归因。
 // 门控 = `%TEMP%\rex-frametime.txt` 存在；日志追加写同一文件（先建空文件再开测，测完移进 work/）。
-// 每行：f/dt/up/early/ref/body/focus/tint/pw/pwn/map/cam/cd/t/gc
+// 每行：f/dt/up/early/ref/body/focus/tint/pw/pwn/map/cam/cd/t/gc/fw/fs/fpv/frc/clip/clipc/bld/bldc/frz/frzc/mu/muc/dsp/ce/cv
 //   dt    = 与上一帧 UpdatePlay 起点的墙钟差（≈帧时间）
 //   up    = 本帧 Game.UpdatePlay 前缀(p950)→postfix 的总墙钟
 //   early = p950→p90（焦点切换、FrameRepair、tint 提交等所有早于 REF 的前缀）
@@ -9,11 +9,19 @@
 //   focus = CameraFocusFollow.Tick 内部耗时
 //   tint  = NativeSkyMesh.Build 耗时
 //   pw    = Patch_CurrentMap_Prewarm.Prewarm 内部循环耗时，pwn = 实际重建的 section 数
+//   fw/fs/fpv/frc = Tick 内 EnsureRingAwake / CurrentMap setter(含其前后缀) / PrewarmView / RecollectPlans
+//   clip/clipc = REF MapOverlayClipper.Clip 总耗时/调用数（含其内部 Build）
+//   bld/bldc   = REF MapOverlayClipper.Build 耗时/调用数（cache miss 重建）
+//   frz/frzc   = REF MapShaderState.Freeze 耗时/调用数；mu/muc = 所有 Map.MapUpdate 耗时/次数
+//   dsp        = 本帧 MapOverlayClipper.Dispose 次数（切图 footprint 引用变化会整份清缓存）
+//   ce/cv      = 采样时全部 clipper 的 entries 总数 / 已缓存网格顶点总数（内存口径）
 // 2026-12-13 临时诊断设施：定位完成后随本轮一起退役，不要扩展成长期功能。
 #if RIMEXODUS_DEV_PROBES
 using System;
+using System.Collections;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using HarmonyLib;
 using RimWorld;
@@ -59,6 +67,21 @@ namespace RimExodusBorderless
         private static double prewarmMs;
         private static double refMs;
         private static int prewarmSections;
+        private static double focusWakeMs;
+        private static double focusSetMs;
+        private static double focusPrewarmMs;
+        private static double focusRecollectMs;
+        private static double clipMs;
+        private static int clipCalls;
+        private static double buildMs;
+        private static int buildCalls;
+        private static double freezeMs;
+        private static int freezeCalls;
+        private static double mapUpdateMs;
+        private static int mapUpdateCalls;
+        private static int disposeCalls;
+        private static int clipperEntries;
+        private static int clipperVertices;
 
         private static bool Gate
         {
@@ -142,6 +165,113 @@ namespace RimExodusBorderless
             refMs += ToMs(Stopwatch.GetTimestamp() - start);
         }
 
+        internal static long FocusWakeBegin() => Active ? Stopwatch.GetTimestamp() : 0L;
+        internal static void FocusWakeEnd(long start) { if (start != 0L) focusWakeMs += ToMs(Stopwatch.GetTimestamp() - start); }
+        internal static long FocusSetBegin() => Active ? Stopwatch.GetTimestamp() : 0L;
+        internal static void FocusSetEnd(long start) { if (start != 0L) focusSetMs += ToMs(Stopwatch.GetTimestamp() - start); }
+        internal static long FocusPrewarmBegin() => Active ? Stopwatch.GetTimestamp() : 0L;
+        internal static void FocusPrewarmEnd(long start) { if (start != 0L) focusPrewarmMs += ToMs(Stopwatch.GetTimestamp() - start); }
+        internal static long FocusRecollectBegin() => Active ? Stopwatch.GetTimestamp() : 0L;
+        internal static void FocusRecollectEnd(long start) { if (start != 0L) focusRecollectMs += ToMs(Stopwatch.GetTimestamp() - start); }
+
+        internal static bool Active => frameValid;
+
+        internal static long TimedBegin() => Active ? Stopwatch.GetTimestamp() : 0L;
+        internal static void ClipEnd(long start, bool isBuild)
+        {
+            if (start == 0L) return;
+            var ms = ToMs(Stopwatch.GetTimestamp() - start);
+            if (isBuild) { buildMs += ms; buildCalls++; }
+            else { clipMs += ms; clipCalls++; }
+        }
+        internal static void FreezeEnd(long start)
+        {
+            if (start == 0L) return;
+            freezeMs += ToMs(Stopwatch.GetTimestamp() - start);
+            freezeCalls++;
+        }
+        internal static void MapUpdateEnd(long start)
+        {
+            if (start == 0L) return;
+            mapUpdateMs += ToMs(Stopwatch.GetTimestamp() - start);
+            mapUpdateCalls++;
+        }
+        internal static void NoteDispose()
+        {
+            if (Active) disposeCalls++;
+        }
+
+        private static Type clipperType;
+        private static Type runtimeType;
+        private static FieldInfo renderingField;
+        private static PropertyInfo runtimeCurrent;
+        private static FieldInfo clippersField;
+        private static FieldInfo entriesField;
+        private static FieldInfo maskedEntriesField;
+        private static FieldInfo entryMeshField;
+        private static PropertyInfo meshVertexCount;
+        private static bool statsResolved;
+        private static bool statsFailed;
+
+        private static void SampleClipperStats()
+        {
+            clipperEntries = 0;
+            clipperVertices = 0;
+            try
+            {
+                if (!statsResolved)
+                {
+                    statsResolved = true;
+                    runtimeType = AccessTools.TypeByName("RimExodus.Maps.MapRuntime");
+                    clipperType = AccessTools.TypeByName("RimExodus.Maps.MapOverlayClipper");
+                    renderingField = runtimeType?.GetField("Rendering", BindingFlags.Public | BindingFlags.Instance);
+                    runtimeCurrent = runtimeType?.GetProperty("Current", BindingFlags.Public | BindingFlags.Static);
+                    entriesField = clipperType?.GetField("entries", BindingFlags.Instance | BindingFlags.NonPublic);
+                    maskedEntriesField = clipperType?.GetField("maskedEntries", BindingFlags.Instance | BindingFlags.NonPublic);
+                    var entryType = clipperType?.GetNestedType("Entry", BindingFlags.NonPublic);
+                    entryMeshField = entryType?.GetField("Mesh", BindingFlags.Instance | BindingFlags.NonPublic);
+                    var meshType = AccessTools.TypeByName("Waylith.Graphics.Meshes.Mesh");
+                    meshVertexCount = meshType?.GetProperty("VertexCount", BindingFlags.Public | BindingFlags.Instance);
+                    if (runtimeType == null || clipperType == null || renderingField == null || runtimeCurrent == null
+                        || entriesField == null || entryMeshField == null || meshVertexCount == null)
+                        statsFailed = true;
+                }
+                if (statsFailed) return;
+                if (clippersField == null)
+                {
+                    var runtime = runtimeCurrent.GetValue(null);
+                    var service = runtime == null ? null : renderingField.GetValue(runtime);
+                    clippersField = service?.GetType().GetField("clippers", BindingFlags.Instance | BindingFlags.NonPublic);
+                }
+                if (clippersField == null) return;
+                var rt = runtimeCurrent.GetValue(null);
+                var rendering = rt == null ? null : renderingField.GetValue(rt);
+                if (rendering == null) return;
+                var dict = clippersField.GetValue(rendering) as IDictionary;
+                if (dict == null) return;
+                foreach (var clipper in dict.Values)
+                {
+                    if (clipper == null) continue;
+                    AccumulateStore(entriesField.GetValue(clipper) as IDictionary);
+                    AccumulateStore(maskedEntriesField?.GetValue(clipper) as IDictionary);
+                }
+            }
+            catch { statsFailed = true; }
+        }
+
+        private static void AccumulateStore(IDictionary store)
+        {
+            if (store == null) return;
+            clipperEntries += store.Count;
+            foreach (var value in store.Values)
+            {
+                if (value == null) continue;
+                var mesh = entryMeshField.GetValue(value);
+                if (mesh == null) continue;
+                try { clipperVertices += Convert.ToInt32(meshVertexCount.GetValue(mesh)); } catch { }
+            }
+        }
+
         // ---------------- 帧边界 ----------------
 
         internal static void BeginFrame()
@@ -152,6 +282,10 @@ namespace RimExodusBorderless
             frameValid = false;
             focusMs = tintMs = prewarmMs = refMs = 0.0;
             prewarmSections = 0;
+            focusWakeMs = focusSetMs = focusPrewarmMs = focusRecollectMs = 0.0;
+            clipMs = buildMs = freezeMs = mapUpdateMs = 0.0;
+            clipCalls = buildCalls = freezeCalls = mapUpdateCalls = disposeCalls = 0;
+            clipperEntries = clipperVertices = 0;
 
             if (!Sampling)
             {
@@ -219,6 +353,7 @@ namespace RimExodusBorderless
             var gc = frameGc0 < 0 ? 0 : GC.CollectionCount(0) - frameGc0;
             var switched = lastMapId >= 0 && lastMapId != frameMapId;
             lastMapId = frameMapId;
+            if (switched || frameDt > 25f || Time.frameCount % 60 == 0) SampleClipperStats();
             frameValid = false;
 
             buffer.Append("f=").Append(Time.frameCount)
@@ -237,6 +372,21 @@ namespace RimExodusBorderless
                 .Append(" cd=").Append(frameCamValid ? frameCamDelta.ToString("F3") : "-")
                 .Append(" t=").Append(frameTicks)
                 .Append(" gc=").Append(gc)
+                .Append(" fw=").Append(focusWakeMs.ToString("F2"))
+                .Append(" fs=").Append(focusSetMs.ToString("F2"))
+                .Append(" fpv=").Append(focusPrewarmMs.ToString("F2"))
+                .Append(" frc=").Append(focusRecollectMs.ToString("F2"))
+                .Append(" clip=").Append(clipMs.ToString("F2"))
+                .Append(" clipc=").Append(clipCalls)
+                .Append(" bld=").Append(buildMs.ToString("F2"))
+                .Append(" bldc=").Append(buildCalls)
+                .Append(" frz=").Append(freezeMs.ToString("F2"))
+                .Append(" frzc=").Append(freezeCalls)
+                .Append(" mu=").Append(mapUpdateMs.ToString("F2"))
+                .Append(" muc=").Append(mapUpdateCalls)
+                .Append(" dsp=").Append(disposeCalls)
+                .Append(" ce=").Append(clipperEntries)
+                .Append(" cv=").Append(clipperVertices)
                 .Append('\n');
             buffered++;
 
@@ -252,7 +402,7 @@ namespace RimExodusBorderless
                 if (!headerWritten)
                 {
                     headerWritten = true;
-                    File.AppendAllText(Path, "# rex-frametime v1 f dt up early ref body focus tint pw pwn map cam cd t gc\n");
+                    File.AppendAllText(Path, "# rex-frametime v2 f dt up early ref body focus tint pw pwn map cam cd t gc fw fs fpv frc clip clipc bld bldc frz frzc mu muc dsp ce cv\n");
                 }
                 File.AppendAllText(Path, buffer.ToString());
             }
@@ -289,6 +439,61 @@ namespace RimExodusBorderless
         private static void Prefix(out long __state) => __state = FrameTimingProbe.RefBegin();
 
         private static void Postfix(long __state) => FrameTimingProbe.RefEnd(__state);
+    }
+
+    /// <summary>REF 覆盖层裁切（命中/重建总耗时）；Build 单独计时看 cache miss。</summary>
+    [HarmonyPatch]
+    internal static class Patch_FrameTimingProbe_ClipperClip
+    {
+        private static MethodBase TargetMethod()
+        {
+            var type = AccessTools.TypeByName("RimExodus.Maps.MapOverlayClipper");
+            return type == null ? null : AccessTools.Method(type, "Clip");
+        }
+        private static void Prefix(out long __state) => __state = FrameTimingProbe.TimedBegin();
+        private static void Postfix(long __state) => FrameTimingProbe.ClipEnd(__state, false);
+    }
+
+    [HarmonyPatch]
+    internal static class Patch_FrameTimingProbe_ClipperBuild
+    {
+        private static MethodBase TargetMethod()
+        {
+            var type = AccessTools.TypeByName("RimExodus.Maps.MapOverlayClipper");
+            return type == null ? null : AccessTools.Method(type, "Build");
+        }
+        private static void Prefix(out long __state) => __state = FrameTimingProbe.TimedBegin();
+        private static void Postfix(long __state) => FrameTimingProbe.ClipEnd(__state, true);
+    }
+
+    [HarmonyPatch]
+    internal static class Patch_FrameTimingProbe_ClipperDispose
+    {
+        private static MethodBase TargetMethod()
+        {
+            var type = AccessTools.TypeByName("RimExodus.Maps.MapOverlayClipper");
+            return type == null ? null : AccessTools.Method(type, "Dispose");
+        }
+        private static void Postfix() => FrameTimingProbe.NoteDispose();
+    }
+
+    [HarmonyPatch]
+    internal static class Patch_FrameTimingProbe_Freeze
+    {
+        private static MethodBase TargetMethod()
+        {
+            var type = AccessTools.TypeByName("RimExodus.Maps.MapShaderState");
+            return type == null ? null : AccessTools.Method(type, "Freeze");
+        }
+        private static void Prefix(out long __state) => __state = FrameTimingProbe.TimedBegin();
+        private static void Postfix(long __state) => FrameTimingProbe.FreezeEnd(__state);
+    }
+
+    [HarmonyPatch(typeof(Map), nameof(Map.MapUpdate))]
+    internal static class Patch_FrameTimingProbe_MapUpdate
+    {
+        private static void Prefix(out long __state) => __state = FrameTimingProbe.TimedBegin();
+        private static void Postfix(long __state) => FrameTimingProbe.MapUpdateEnd(__state);
     }
 
     [HarmonyPatch(typeof(Game), nameof(Game.UpdatePlay))]
