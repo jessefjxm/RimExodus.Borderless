@@ -53,6 +53,15 @@ namespace RimExodusBorderless
         /// <summary>transpiler：第 1 个 clamp（x 轴）。</summary>
         internal static float ClampX(float value, float min, float max)
         {
+            if (!LoadWindowGuard.StablePlaying)
+            {
+                // 游戏内同步长事件排队的瞬间仍保持连续镜头（用上一稳定帧缓存，不碰 Map）；
+                // 读档/生成阶段缓存已复位且 ProgramState != Playing，回到原版方框。
+                if (LoadWindowGuard.PlayingLoaded
+                    && CameraRange.TryGetCachedBounds(out var cx0, out var cx1, out _, out _))
+                    return Mathf.Clamp(value, cx0, cx1);
+                return Mathf.Clamp(value, min, max);
+            }
             var map = Find.CurrentMap;
             if (map == null || !CameraRange.Enabled || !CameraPan.Ready) return Mathf.Clamp(value, min, max);
             CameraRange.Bounds(map, out var lo, out var hi, out _, out _);
@@ -62,6 +71,13 @@ namespace RimExodusBorderless
         /// <summary>transpiler：第 2 个 clamp（z 轴）。</summary>
         internal static float ClampZ(float value, float min, float max)
         {
+            if (!LoadWindowGuard.StablePlaying)
+            {
+                if (LoadWindowGuard.PlayingLoaded
+                    && CameraRange.TryGetCachedBounds(out _, out _, out var cz0, out var cz1))
+                    return Mathf.Clamp(value, cz0, cz1);
+                return Mathf.Clamp(value, min, max);
+            }
             var map = Find.CurrentMap;
             if (map == null || !CameraRange.Enabled || !CameraPan.Ready) return Mathf.Clamp(value, min, max);
             CameraRange.Bounds(map, out _, out _, out var lo, out var hi);
@@ -85,7 +101,15 @@ namespace RimExodusBorderless
 
         private static void Postfix(CameraDriver __instance)
         {
-            if (__instance == null || Find.CurrentMap == null) return;
+            if (__instance == null) return;
+            // 异步读档期间 Unity 仍每帧调用 CameraDriver.Update（主线程），而读档线程正在
+            // Map.FinalizeLoading 写 MapPawns；本 Postfix 的焦点/邻圈/Prewarm/范围逻辑都会碰
+            // Map/MapPawns，必须先过统一门禁。读档/新游戏阶段只复位节流/旧图缓存。
+            if (!LoadWindowGuard.StablePlaying)
+            {
+                LoadWindowGuard.NoteUnstableFrame();
+                return;
+            }
             if (!BorderlessSettings.MasterEnabled) return;
 
             // 当前地图"没人了"时的一次性焦点回退（自身有 focusSwitchCamera 门控）。

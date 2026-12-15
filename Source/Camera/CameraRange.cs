@@ -36,6 +36,8 @@ namespace RimExodusBorderless
         private static int cachedSignature = int.MinValue;
         private static int cachedFrame = -1;
         private static bool valid;
+        private static float cachedSizeX = 250f;
+        private static float cachedSizeZ = 250f;
 
         /// <summary>点击跨图后短暂免夹窗口（帧号）；避免点击当帧 manualFocus 还未建立时被夹回旧图。</summary>
         internal static int SuppressClampUntilFrame = -1;
@@ -63,6 +65,20 @@ namespace RimExodusBorderless
         internal static bool RangeValid => valid;
 
         internal static int RectCount => rects.Count;
+
+        /// <summary>读档/新游戏窗口清掉旧图缓存与免夹窗口。</summary>
+        internal static void ResetForLoad()
+        {
+            valid = false;
+            rects.Clear();
+            pending.Clear();
+            cachedHost = null;
+            cachedSignature = int.MinValue;
+            cachedFrame = -1;
+            cachedSizeX = 250f;
+            cachedSizeZ = 250f;
+            SuppressClampUntilFrame = -1;
+        }
 
         /// <summary>连续摄像头是否接管（总开关 + continuousCamera + 当前地图有效 + 相机私有字段可解析）。</summary>
         internal static bool Enabled
@@ -111,6 +127,33 @@ namespace RimExodusBorderless
             maxX = Mathf.Max(sizeX - 2f, bboxMaxX);
             minZ = Mathf.Min(2f, bboxMinZ);
             maxZ = Mathf.Max(sizeZ - 2f, bboxMaxZ);
+        }
+
+        /// <summary>
+        /// 用上一稳定帧的并集缓存算包围盒（不访问任何 Map/MapPawns），供游戏内长事件排队瞬间的
+        /// 镜头夹取兜底；缓存无效时返回 false。
+        /// </summary>
+        internal static bool TryGetCachedBounds(out float minX, out float maxX, out float minZ, out float maxZ)
+        {
+            minX = 2f; maxX = cachedSizeX - 2f; minZ = 2f; maxZ = cachedSizeZ - 2f;
+            if (!valid || rects.Count == 0) return false;
+            var bboxMinX = float.MaxValue;
+            var bboxMaxX = float.MinValue;
+            var bboxMinZ = float.MaxValue;
+            var bboxMaxZ = float.MinValue;
+            for (var i = 0; i < rects.Count; i++)
+            {
+                var r = rects[i];
+                if (r.minX < bboxMinX) bboxMinX = r.minX;
+                if (r.maxX > bboxMaxX) bboxMaxX = r.maxX;
+                if (r.minZ < bboxMinZ) bboxMinZ = r.minZ;
+                if (r.maxZ > bboxMaxZ) bboxMaxZ = r.maxZ;
+            }
+            minX = Mathf.Min(2f, bboxMinX);
+            maxX = Mathf.Max(cachedSizeX - 2f, bboxMaxX);
+            minZ = Mathf.Min(2f, bboxMinZ);
+            maxZ = Mathf.Max(cachedSizeZ - 2f, bboxMaxZ);
+            return true;
         }
 
         internal static string BboxString()
@@ -234,7 +277,10 @@ namespace RimExodusBorderless
                 return;
             }
 
-            if (cachedFrame == Time.frameCount && cachedHost == host) return;
+            if (cachedFrame == Time.frameCount && cachedHost == host)
+            {
+                return;
+            }
 
             pending.Clear();
             var signature = 17;
@@ -269,7 +315,12 @@ namespace RimExodusBorderless
             }
 
             cachedFrame = Time.frameCount;
-            if (cachedHost == host && cachedSignature == signature) return;
+            cachedSizeX = host.Size.x;
+            cachedSizeZ = host.Size.z;
+            if (cachedHost == host && cachedSignature == signature)
+            {
+                return;
+            }
             cachedHost = host;
             cachedSignature = signature;
             rects.Clear();

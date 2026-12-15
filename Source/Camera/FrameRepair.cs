@@ -45,6 +45,29 @@ namespace RimExodusBorderless
         /// <summary>native 下 FrameRepair 只做诊断；legacy 下按 RepairOn 决定是否修帧。</summary>
         internal static bool BeforePlansActive => RenderBackend.Native || RepairOn;
 
+        /// <summary>读档/新游戏窗口复位上一局的帧修复/切图挂起状态（旧 Map 引用全部丢弃）。</summary>
+        internal static void ResetForLoad()
+        {
+            plansHost = null;
+            pending = false;
+            pendingTarget = null;
+            pendingPreservedCamera = false;
+            nextSwitchPreservesCamera = false;
+            preservedSwitchFrame = -1;
+            preSwitchCameraMap = null;
+            camAligned = false;
+            alignSuppressedUntilFrame = -1;
+            focusTargetCameraMap = null;
+            focusTargetCameraSet = false;
+            ringCheckedMap = null;
+            lastRingFrame = -1000;
+            queuedSleeps.Clear();
+            frameStarted = -1;
+            drawnNeighbors.Clear();
+            selfDrawn.Clear();
+            expectedNeighbors.Clear();
+        }
+
         /// <summary>帧末诊断是否需要跑；native 生产路径不再每帧做 legacy 诊断（dev 探针单独记录）。</summary>
         internal static bool DiagnosticsActive => !RenderBackend.Native && RepairOn;
 
@@ -175,6 +198,15 @@ namespace RimExodusBorderless
         /// </summary>
         internal static void BeforePlans()
         {
+            if (!LoadWindowGuard.StablePlaying)
+            {
+                plansHost = null;
+                pending = false;
+                ringCheckedMap = null;
+                lastRingFrame = -1000;
+                queuedSleeps.Clear();
+                return;
+            }
             if (Current.Game == null) { plansHost = null; pending = false; return; }
             drawnNeighbors.Clear();
             selfDrawn.Clear();
@@ -220,6 +252,11 @@ namespace RimExodusBorderless
         internal static void ApplyQueuedSleeps()
         {
             frameStarted = -1;
+            if (!LoadWindowGuard.StablePlaying)
+            {
+                queuedSleeps.Clear();
+                return;
+            }
             if (queuedSleeps.Count == 0) return;
             var list = new List<QueuedSleep>(queuedSleeps);
             queuedSleeps.Clear();
@@ -974,6 +1011,8 @@ namespace RimExodusBorderless
         private static void Prefix(Map value)
         {
             if (!FrameRepair.RepairOn) return;
+            // 读档线程 LoadGame 设置 CurrentMap 时不要记切图挂起（旧/半初始化 Map 不参与切图修复）。
+            if (!LoadWindowGuard.EvaluateStablePlaying()) return;
             if (value == null) return;
             var current = Find.CurrentMap;
             if (current == null || current == value) return;

@@ -70,6 +70,7 @@ namespace RimExodusBorderless
         public override void GameComponentTick()
         {
             if (!BorderlessSettings.MasterEnabled) return;
+            if (!LoadWindowGuard.StablePlaying) return;
             if (Current.Game == null || Find.WorldGrid == null || Find.TickManager == null) return;
             var now = Find.TickManager.TicksGame;
             if (now < nextCheckTick) return;
@@ -197,6 +198,9 @@ namespace RimExodusBorderless
         /// </summary>
         internal static bool IsEffectiveMap(Map map)
         {
+            // 所有生产调用方（CameraRange/CameraFocusFollow/EnsureRingAwake/CameraFocusFallback/
+            // GameComponentTick）都在入口先过了 LoadWindowGuard；这里不再重复做每帧门禁，
+            // 避免 CameraRange.Ensure 的 Find.Maps 循环里再乘一次门禁开销。
             if (map == null || map.Disposed) return false;
             // 2026-12-12：地图正在生成/拆除期间（`DeinitAndRemoveMap` + `GenerateMap`），
             // `MapPawns` 的懒初始化集合可能正处于半更新状态；此时读 `SpawnedPawnsInFaction`

@@ -28,6 +28,12 @@ namespace RimExodusBorderless
 
         private static void Prefix()
         {
+            if (!LoadWindowGuard.StablePlaying)
+            {
+                previousMap = null;
+                previousPos = Vector3.zero;
+                return;
+            }
             previousMap = Find.CurrentMap;
             previousPos = Vector3.zero;
             if (!CameraPan.Ready || Find.CameraDriver == null) return;
@@ -37,6 +43,7 @@ namespace RimExodusBorderless
         private static void Postfix()
         {
             if (!BorderlessSettings.MasterEnabled) return;
+            if (!LoadWindowGuard.StablePlaying) return;
             if (previousMap == null || !CameraPan.Ready) return;
             var driver = Find.CameraDriver;
             var newMap = Find.CurrentMap;

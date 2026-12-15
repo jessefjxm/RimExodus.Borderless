@@ -33,6 +33,9 @@ namespace RimExodusBorderless
         private static void Postfix(Map value)
         {
             if (!BorderlessSettings.MasterEnabled) return;
+            // LoadGame 在后台线程设置 CurrentMap（ProgramState == MapInitializing）时也会走到这里；
+            // 读档窗口内不能碰半初始化的邻图/Dormancy/World（见 LoadWindowGuard 说明）。
+            if (!LoadWindowGuard.EvaluateStablePlaying()) return;
             // 2026-11-29 实测：手动调用 MapDrawer.MapMeshDrawerUpdate_First() 会在切图时抛
             // NullReferenceException（它依赖原生 Update 流程里已就绪的状态），已放弃这条路。
             if (value != null)
@@ -72,6 +75,9 @@ namespace RimExodusBorderless
         private static void Prefix(Map value)
         {
             if (!BorderlessSettings.MasterEnabled) return;
+            // 读档线程/加载窗口内不预热、不碰相机与 section。读档完成后的第一帧由
+            // CameraDriver.Update / FrameRepair.BeforePlans 的正常入口补邻圈唤醒。
+            if (!LoadWindowGuard.EvaluateStablePlaying()) return;
             if (value == null) return;
             var current = Find.CurrentMap;
             if (current == null || current == value || value.Disposed) return;
@@ -130,6 +136,7 @@ namespace RimExodusBorderless
 
         private static void Prewarm(Map map, CellRect view)
         {
+            if (!LoadWindowGuard.EvaluateStablePlaying()) return;
             if (view.Width <= 0 || view.Height <= 0) return;
             var drawer = map.mapDrawer;
             if (drawer == null) return;

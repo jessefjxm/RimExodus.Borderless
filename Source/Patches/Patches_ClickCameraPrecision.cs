@@ -30,6 +30,7 @@ namespace RimExodusBorderless
         private static void Prefix(object obj)
         {
             active = false;
+            if (!LoadWindowGuard.StablePlaying) return;
             if (!BorderlessSettings.MasterEnabled || !CameraPan.Ready) return;
             var thing = obj as Thing;
             var current = Find.CurrentMap;
@@ -69,6 +70,7 @@ namespace RimExodusBorderless
             {
                 if (!active) return;
                 active = false;
+                if (!LoadWindowGuard.StablePlaying) return;
                 var driver = Find.CameraDriver;
                 if (driver == null || !CameraPan.Ready) return;
                 var targetPos = floatCamPos - crossMapOffset;

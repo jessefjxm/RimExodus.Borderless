@@ -68,6 +68,7 @@ namespace RimExodusBorderless
         internal static bool IsVisibleNeighbor(Map map)
         {
             if (!Enabled) return false;
+            if (Current.ProgramState != ProgramState.Playing) return false;
             if (map == null || map.Disposed) return false;
             var current = Find.CurrentMap;
             if (current == null || current.Disposed || current == map) return false;
@@ -111,7 +112,7 @@ namespace RimExodusBorderless
         /// </summary>
         internal static void EnsureRingAwake(Map current)
         {
-            if (!Enabled || current == null || current.Disposed) return;
+            if (!Enabled || !LoadWindowGuard.StablePlaying || current == null || current.Disposed) return;
 
             // bug80（2026-12-11，用户定案）：加载圈只跟**有效图**走。
             // 手动点进无人邻图时镜头本身没动（世界位置连续），决定镜头活动范围的仍是
@@ -162,9 +163,8 @@ namespace RimExodusBorderless
                 }
                 // 2026-12-15：native footprint 几何第二圈（visible 图的直接邻图）预唤醒并保持冻结，
                 // 避免切图帧 WAKE/休眠集合变化导致 footprint 失效与整体裁切缓存重建。
-                // 仅在正常游戏帧执行，避开读档/长事件窗口的半初始化 Map（既有 load 竞态）。
-                if (GeometryRingEnabled && Current.ProgramState == ProgramState.Playing
-                    && !LongEventHandler.ShouldWaitForEvent && Find.TickManager != null)
+                // 读档/长事件窗口已由函数入口的 LoadWindowGuard.StablePlaying 统一拦掉。
+                if (GeometryRingEnabled)
                 {
                     var second = new System.Collections.Generic.List<RimWorld.Planet.PlanetTile>();
                     for (var i = 0; i < around.Count; i++)
@@ -203,6 +203,14 @@ namespace RimExodusBorderless
         }
 
         private static int lastRingEnsureFrame = -10000;
+
+        /// <summary>读档/新游戏窗口清掉节流，保证读档完成后第一帧就补唤醒邻圈。</summary>
+        internal static void ResetForLoad()
+        {
+            lastRingEnsureFrame = -10000;
+            lastPrewarmTick = -1000;
+            lastPrewakeLogTick = -1000;
+        }
 
 #if RIMEXODUS_DEV_PROBES
         /// <summary>dev-only（`%TEMP%\rex-ring` 门控）：记录每次 ring 唤醒请求的"请求图 → 解析后的有效图"
@@ -365,6 +373,7 @@ namespace RimExodusBorderless
         /// <summary>拿主 mod 自己的降频入口把图冻住（和"活跃圈内无玩家 pawn 的空图"同一档）。</summary>
         internal static void FreezeInstead(Map map)
         {
+            if (Current.ProgramState != ProgramState.Playing) return;
             try
             {
                 SeamlessTickThrottle.Throttle(map, "visible neighbor of current map (Borderless dormancy hold)");
@@ -386,6 +395,10 @@ namespace RimExodusBorderless
         private static bool Prefix(Map map, string reason, bool manual)
         {
             if (!BorderlessSettings.MasterEnabled) return true;
+            // 休眠只由 tick 驱动；读档/生成长事件期间 Root 不跑 tick，这里只作防御。
+            // 不能要求“无 LongEventHandler”：Prefs.PauseOnLoad 的首个单 tick 就在读档收尾回调里，
+            // 那样会把这批仍在 active 状态的邻图放去真的 Sleep（随后又要 Wake，行为与旧版不一致）。
+            if (Current.ProgramState != ProgramState.Playing) return true;
             if (manual) return true; // 玩家手动休眠是显式操作，尊重（此时黑边是本人选择的结果）。
             if (!VisibleRingGuard.IsVisibleNeighbor(map)) return true;
             VisibleRingGuard.FreezeInstead(map);

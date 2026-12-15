@@ -27,6 +27,14 @@ namespace RimExodusBorderless
         private static int lastMapId = -1;
         private static bool lastEffective;
 
+        /// <summary>读档/新游戏窗口清掉上一局的焦点回退状态（uniqueID 可能复用）。</summary>
+        internal static void ResetForLoad()
+        {
+            lastMapId = -1;
+            lastEffective = false;
+            handled.Clear();
+        }
+
         internal static void Tick()
         {
             if (!BorderlessSettings.MasterEnabled) return;

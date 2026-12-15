@@ -49,6 +49,8 @@ namespace RimExodusBorderless
         {
             if (!__state) return;
             if (!BorderlessSettings.MasterEnabled) return;
+            // 读档/长事件窗口不碰 MapPawns（CheckRecacheEntries 正常只在 UI 帧跑，这层是防其它调用路径）。
+            if (!LoadWindowGuard.StablePlaying) return;
             if (BorderlessMod.Settings != null && !BorderlessMod.Settings.hideEmptyMapGroups) return;
             if (!(CachedEntriesField?.GetValue(__instance) is List<ColonistBar.Entry> entries)) return;
             if (!TryGetDerivedCaches(__instance, out var groups, out var drawLocs, out var finder)) return;

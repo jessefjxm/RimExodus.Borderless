@@ -190,6 +190,15 @@ RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExod
   临时关闭第二圈（默认不写文件，启动读取一次）。副作用是第二圈图从休眠变为 RE 降频（默认 50%）
   模拟，可用该门控做 A/B。
 
+### 8.1 读档/长事件窗口门禁（2026-12-15，bug211 读档竞态）
+
+- 异步读档（`Game.LoadGame` 在 `LongEventHandler` 后台线程执行）期间主线程仍每帧调用 `CameraDriver.Update`，而读档线程在 `Map.FinalizeLoading` 写 `MapPawns`；原版 `MapPawns.AssertMainThread` 在长事件期间特意放行读档线程。Borderless 的 `CameraDriver.Update` 前后缀/转译 `ClampX/Z`、`Game.CurrentMap` setter 前后缀、邻圈唤醒/Prewarm、焦点回退/跟随、相机范围等所有会触碰 Map/MapPawns/Dormancy 的入口，现在统一先过 `LoadWindowGuard`：仅在**主线程 + `ProgramState.Playing` + 无 `LongEventHandler`（`AnyEventNowOrWaiting`）+ Game/CurrentMap/World/TickManager 就绪且 CurrentMap 未 Dispose** 时执行。
+- 读档/新游戏/菜单阶段只复位节流与旧图缓存，不碰 Map；读档事件结束后的第一稳定帧自动恢复并立即补一次邻圈唤醒/Prewarm。读档线程可达的 `Game.CurrentMap` setter 入口使用不缓存的 `EvaluateStablePlaying()`（第一道检查 `IsInMainThread`）。
+- 门禁按渲染帧缓存（每帧只完整判定一次）；已被上层门禁覆盖的热路径（`IsEffectiveMap`、`CameraRange.*`、周期唤醒/Prewarm 等）不再重复判定，避免每帧 30+ 次完整判定把 66fps 帧推过 Waylith pacing 阈值（2026-12-15 曾因此出现 25ms/8ms 双峰回归）。
+- 休眠拦截（`Sleep Prefix`/`IsVisibleNeighbor`/`FreezeInstead`）只按 `ProgramState == Playing` 门禁、不要求“无长事件”：`Prefs.PauseOnLoad` 的首个单 tick 在 `LongEventHandler.ExecuteWhenFinished` 回调里，仍按旧行为把休眠改为降频冻结，而不是先真睡再唤醒。
+- 游戏内同步长事件（自动保存等，Playing 且长事件排队瞬间）不会把连续镜头退回原版当前图方框：`ClampX/ClampZ` 使用上一稳定帧的 `CameraRange` 纯数学并集缓存，事件结束恢复。
+- 无新增设置项/`%TEMP%` 开关；回退旧行为可换回 Borderless `42b58d50acc90e5aedbda17e06618fb9`（或源码回退本次改动）。
+
 ### 9. 家园一圈保活（**已退役**，2026-12-12）
 
 原先拦截 `SeamlessTileManager.RemoveRollingMap`，阻止唯一 pawn 死后家园周围那圈遮虚空的地块图被滚动删除。

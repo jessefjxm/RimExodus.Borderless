@@ -79,6 +79,25 @@ namespace RimExodusBorderless
         /// <summary>锚点容差（格）：点中缝上的东西后允许在原地附近观察，移动超过这个距离才放行。</summary>
         private const float ManualFocusSlack = 8f;
 
+        /// <summary>读档/新游戏窗口复位上一局的焦点跟随/强制镜头状态，避免旧 Map 引用或 uniqueID 复用。</summary>
+        internal static void ResetForLoad()
+        {
+            suppressUntilFrame = -1;
+            manualClickSwitch = false;
+            manualFocus = false;
+            manualFocusAnchorMap = null;
+            manualFocusAnchor = default(Vector3);
+            forcedCameraMap = null;
+            forcedCameraPos = default(Vector3);
+            forcedCameraSize = 0f;
+            forcedCameraUntil = -1;
+            forcedCameraFrame = -1;
+            lastSeenMapId = -1;
+            lastSearchValid = false;
+            lastSearchMapId = -1;
+            lastSearchPos = default(Vector3);
+        }
+
         /// <summary>设置 manualFocus；为 true 时把当前镜头位置记为“玩家正在观察”的锚点。</summary>
         internal static void SetManualFocus(bool value)
         {
@@ -119,6 +138,7 @@ namespace RimExodusBorderless
         /// 切图当帧仍然强制；静止/点击切图仍是完整窗口，bug41 的保险不撤。</summary>
         internal static void EnforceForcedCamera()
         {
+            if (!LoadWindowGuard.StablePlaying) return;
             if (forcedCameraMap == null || forcedCameraMap != Find.CurrentMap) return;
             if (Time.frameCount > forcedCameraUntil) return;
             var driver = Find.CameraDriver;
@@ -147,6 +167,10 @@ namespace RimExodusBorderless
 
         internal static void Tick()
         {
+            if (!LoadWindowGuard.StablePlaying)
+            {
+                return;
+            }
             // 上一帧为“旧图合成”把锁镜头的坐标恢复为目标图坐标；这一帧必须先恢复 postSwitch
             // （新图的小数世界位置）。原先只定义了 RestoreAlignedCameraIfPending 却没有调用点，
             // 镜头会以旧图坐标落在新图里，被 CameraRange 夹到目标图边缘（2026-12-08 bug41 老问题）。
