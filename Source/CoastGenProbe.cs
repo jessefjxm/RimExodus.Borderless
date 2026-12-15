@@ -433,7 +433,7 @@ namespace RimExodusBorderless
                     cap.predSeedB = 0;
                 }
 
-                // 谁接管：deterministicCoast 开 + 反射可用 + 非 WorldRaster ⇒ GlobalCoast 的 Prefix 会 return false。
+                // 谁接管：deterministicCoast 开 + 反射可用 ⇒ GlobalCoast 的 Prefix 会 return false。
                 var detCoast = false;
                 try { detCoast = BorderlessSettings.MasterEnabled && (BorderlessMod.Settings?.deterministicCoast ?? false); }
                 catch

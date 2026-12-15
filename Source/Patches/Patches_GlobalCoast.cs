@@ -35,7 +35,7 @@ namespace RimExodusBorderless
     /// 在本文件里有一份镜像——**上游改动时要同步本文件**（`Source/Generation/CoastalEdgeFill.cs`
     /// @ upstream 7946759）。上游若再改阈值/海洋边判定，本文件是唯一的漂移点。
     ///
-    /// 【让位条件】总开关关 / `deterministicCoast` 关 / WorldRaster 激活 / 海洋补全地图 /
+    /// 【让位条件】总开关关 / `deterministicCoast` 关 / 海洋补全地图 /
     /// 反射取不到 `SeamlessOceanMapSupport.Handles` / 几何异常 → 一律 `return true`，原方法照跑。
     /// 只影响**之后新生成**的地图；旧档不追溯。
     /// </summary>
@@ -48,7 +48,6 @@ namespace RimExodusBorderless
         private static BuildPolygonFn buildPolygon;
         private static Func<Map, bool> oceanHandled;
         private static string reflectionError;
-        private static bool? worldRasterActive;
 
         private const int LogSalt = 0x0C0A57A1;
 
@@ -59,30 +58,7 @@ namespace RimExodusBorderless
                 if (!BorderlessSettings.MasterEnabled) return false;
                 var settings = BorderlessMod.Settings;
                 if (settings != null && !settings.deterministicCoast) return false;
-                return !WorldRasterActive;
-            }
-        }
-
-        private static bool WorldRasterActive
-        {
-            get
-            {
-                if (worldRasterActive.HasValue) return worldRasterActive.Value;
-                var active = false;
-                try
-                {
-                    active = ModLister.GetActiveModWithIdentifier("RimExodus.WorldRaster", true) != null;
-                }
-                catch
-                {
-                }
-                worldRasterActive = active;
-                if (active)
-                {
-                    Log.Warning("[RimExodus.Borderless] global coast disabled: RimExodus.WorldRaster is active "
-                                + "(fixed lattice + no SeamOverride, mutually exclusive).");
-                }
-                return active;
+                return true;
             }
         }
 

@@ -206,7 +206,6 @@ namespace RimExodusBorderless
         /// 顶点附近留下 1–2 格三角形，格中心同时落在三个多边形外 —— 三张图都铺 `RimExodus_Void`，
         /// 谁都画不出东西。开启后按 tile id 选**唯一 owner**，owner 图把这几格当真实地形（不再铺 void），
         /// `TryGetOwnerNeighbor` 也认这个 owner。只影响**之后新生成**的地图；旧档继续由补画兜底。
-        /// 与 `RimExodus.WorldRaster` 互斥（raster 用固定 lattice 关掉了 SeamOverride）。
         /// </summary>
         public bool vertexPatch = true;
 
@@ -223,7 +222,7 @@ namespace RimExodusBorderless
 
         /// <summary>
         /// 接缝运行时镜像（2026-12-08）：把接缝带里的地形改动按 offset 复制到覆盖同一世界格的其它图，
-        /// 让"从两侧看接缝"是同一幅画面。与 WorldRaster 互斥（它会自己做 `Patch_EditMirror`）。
+        /// 让"从两侧看接缝"是同一幅画面。
         /// </summary>
         public bool seamLiveMirror = true;
 

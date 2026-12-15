@@ -20,8 +20,7 @@ namespace RimExodusBorderless
     ///   - 只复制到"已经 FinalizeInit 完成"的图（见 `MarkFinalized`）：生成期那一大堆 SetTerrain
     ///     （389 铺 void、392 混合、CoastalEdgeFill）不走这条，避免和生成器互相覆盖；
     ///   - 目标格是 `RimExodus_Void` 时不写（那是对方的"多边形外"，写了会破坏 void 语义）；
-    ///   - 递归保护：镜像写入本身会再次触发本补丁，用 `mirroring` 静态标志挡掉；
-    ///   - 与 WorldRaster 互斥（raster 走它自己的 `Patch_EditMirror`）。
+    ///   - 递归保护：镜像写入本身会再次触发本补丁，用 `mirroring` 静态标志挡掉。
     ///
     /// 【边界（2026-12-08 更新）】现在覆盖：**地形 / 屋顶 / 岩体·矿脉 / 非岩体建筑 / 污物厚度**。
     /// **可搬运物品不镜像** —— `seam-one-copy-two-views` 方案下物品只留一份，另一侧靠邻图渲染
@@ -34,7 +33,6 @@ namespace RimExodusBorderless
         private const string VoidDefName = "RimExodus_Void";
 
         private static readonly HashSet<int> finalizedMaps = new HashSet<int>();
-        private static bool? worldRasterActive;
         private static TerrainDef voidDef;
         private static int mirrored;
         private static int failures;
@@ -191,19 +189,6 @@ namespace RimExodusBorderless
             }
         }
 
-        private static bool WorldRasterActive
-        {
-            get
-            {
-                if (worldRasterActive.HasValue) return worldRasterActive.Value;
-                var active = false;
-                try { active = ModLister.GetActiveModWithIdentifier("RimExodus.WorldRaster", true) != null; }
-                catch { }
-                worldRasterActive = active;
-                return active;
-            }
-        }
-
         private static bool Active
         {
             get
@@ -212,7 +197,7 @@ namespace RimExodusBorderless
                 var settings = BorderlessMod.Settings;
                 if (settings != null && !settings.vertexPatch) return false;
                 if (settings != null && !settings.seamLiveMirror) return false;
-                return !WorldRasterActive;
+                return true;
             }
         }
 

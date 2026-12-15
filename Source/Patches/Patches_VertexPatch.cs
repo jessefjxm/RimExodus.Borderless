@@ -39,9 +39,6 @@ namespace RimExodusBorderless
     /// 【依赖】`SeamlessPolygonGeometry.BuildPolygonVertices(PlanetTile,int)` 是 internal，用一次反射
     /// 取成委托（同 `SeamTerrainDump` 的既有做法）。反射失败 → 整个补丁不生效并打一条 Warning，
     /// 行为退回原版（无回归）。`SeamlessPolygonGeometry` / `SeamBandInfo` 本身是 public。
-    ///
-    /// 【与 WorldRaster 互斥】raster 用固定 lattice 并关掉了 SeamOverride，二者同开会让本方案的语义失效；
-    /// 检测到 `RimExodus.WorldRaster` 激活时本补丁整体让位。
     /// </summary>
     internal static class VertexPatch
     {
@@ -59,7 +56,6 @@ namespace RimExodusBorderless
         private static readonly List<PlanetTile> neighborScratch = new List<PlanetTile>();
         private static readonly List<PlanetTile> neighborScratch2 = new List<PlanetTile>();
         private static TerrainDef voidDef;
-        private static bool? worldRasterActive;
         private static int installedLogOnce;
 
         /// <summary>一张图在其各三图顶点处发现的缝格归谁。几何量，与地图存活无关，进程内永久有效。</summary>
@@ -92,32 +88,7 @@ namespace RimExodusBorderless
                 if (!BorderlessSettings.MasterEnabled) return false;
                 var settings = BorderlessMod.Settings;
                 if (settings != null && !settings.vertexPatch) return false;
-                return !WorldRasterActive;
-            }
-        }
-
-        /// <summary>WorldRaster 与固定 lattice 互斥；命中一次后缓存（mod 列表只在启动时变）。</summary>
-        private static bool WorldRasterActive
-        {
-            get
-            {
-                if (worldRasterActive.HasValue) return worldRasterActive.Value;
-                var active = false;
-                try
-                {
-                    active = ModLister.GetActiveModWithIdentifier("RimExodus.WorldRaster", true) != null;
-                }
-                catch
-                {
-                    // ModLister 极早期不可用：按"未开启"处理，与默认一致。
-                }
-                worldRasterActive = active;
-                if (active)
-                {
-                    Log.Warning("[RimExodus.Borderless] vertex patch disabled: RimExodus.WorldRaster is active "
-                                + "(fixed lattice + no SeamOverride, mutually exclusive).");
-                }
-                return active;
+                return true;
             }
         }
 
