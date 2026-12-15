@@ -114,8 +114,9 @@ namespace RimExodusBorderless
                 : Vector3.zero;
         }
 
-        /// <summary>当前地图自己的六边形是否包含这个浮点位置（多边形进程级缓存，帧内 6 邻查询很轻）。</summary>
-        private static bool CurrentMapPolygonContains(Map map, float x, float z)
+        /// <summary>当前地图自己的六边形是否包含这个浮点位置（多边形进程级缓存，帧内 6 邻查询很轻）。
+        /// 同时供 FrameRepair 焦点切换兜底校验落点（避免落点多边形外被 manualFocus 判为离开后自动切走）。</summary>
+        internal static bool CurrentMapPolygonContains(Map map, float x, float z)
         {
             try
             {

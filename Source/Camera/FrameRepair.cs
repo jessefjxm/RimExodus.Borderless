@@ -34,6 +34,11 @@ namespace RimExodusBorderless
     /// 画，黑底重新露出（用户实测）。切图后检查"当前视野是否仍被会画的图覆盖"，覆盖 → 什么都不做
     /// （保留 RimExodus"跨图选中不甩镜头"的手感）；不覆盖 → 把镜头移到新图的记忆位置
     /// （= 原版切图的镜头语义），并在必要时再夹到"整屏都在本图内"的安全矩形。
+    /// 该兜底在 legacy 与 native 后端都启用（2026-12-15 bug212：native 下曾被提前返回跳过而复发）。
+    /// 调用点在 `Game.UpdatePlay` 的 Priority.First(800) 前缀（`BeforePlans`）：晚于焦点跟随(900)、
+    /// 早于 `Patch_NativeSkyTint`(100) 与 REF `MapRenderService.BeginFrame`(Priority.Last=0)，因此
+    /// native 下镜头移动发生在 REF 按视野收集本帧计划之前。连续过缝/自动焦点跟随
+    /// （`MarkPreservedCameraSwitch`）仍跳过本兜底；legacy 旧帧锁相机路径不做额外动作。
     /// </summary>
     internal static class FrameRepair
     {
@@ -42,7 +47,7 @@ namespace RimExodusBorderless
             (BorderlessMod.Settings == null || BorderlessMod.Settings.repairMidFrameSwitch)
             && !File.Exists(Path.Combine(Path.GetTempPath(), "frame-repair-off"));
 
-        /// <summary>native 下 FrameRepair 只做诊断；legacy 下按 RepairOn 决定是否修帧。</summary>
+        /// <summary>native 恒执行 BeforePlans（焦点切换覆盖兜底 + 邻圈预唤醒）；legacy 按 RepairOn 决定是否修帧。</summary>
         internal static bool BeforePlansActive => RenderBackend.Native || RepairOn;
 
         /// <summary>读档/新游戏窗口复位上一局的帧修复/切图挂起状态（旧 Map 引用全部丢弃）。</summary>
@@ -202,17 +207,28 @@ namespace RimExodusBorderless
             {
                 plansHost = null;
                 pending = false;
+                pendingTarget = null;
+                pendingPreservedCamera = false;
                 ringCheckedMap = null;
                 lastRingFrame = -1000;
                 queuedSleeps.Clear();
                 return;
             }
-            if (Current.Game == null) { plansHost = null; pending = false; return; }
+            if (Current.Game == null)
+            {
+                plansHost = null;
+                pending = false;
+                pendingTarget = null;
+                pendingPreservedCamera = false;
+                return;
+            }
             drawnNeighbors.Clear();
             selfDrawn.Clear();
             FrameProbe.ResetFrameMeshCount();
             frameStarted = Time.frameCount;
-            if (!RenderBackend.Native) ValidateFocusSwitch();
+            // native 也启用焦点切换覆盖兜底（2026-12-15 bug212）；此处晚于焦点跟随(900)、早于
+            // NativeSkyTint(100) 与 REF BeginFrame(Last)，镜头移动先于本帧计划收集。
+            ValidateFocusSwitch();
             var current = Find.CurrentMap;
             VisibleRingGuard.PrewarmApproach();
             // 邻圈休眠补洞（2026-11-30）：休眠图不会被画。切图时立即补，平时每 60 帧兜一次底。
@@ -813,12 +829,16 @@ namespace RimExodusBorderless
 
         // ---------------- 焦点切换：视野覆盖检查 ----------------
 
+        /// <summary>
+        /// 焦点切换后检查当前视野是否仍被"当前图 + 非休眠直接邻图"覆盖；不覆盖才移动镜头。
+        /// native 与 legacy 共用本逻辑；调用点在 BeforePlans（REF BeginFrame 之前）。
+        /// </summary>
         private static void ValidateFocusSwitch()
         {
-            if (RenderBackend.Native) return; // native 焦点/帧事务不经过 legacy 覆盖兜底
-            // 帧中切图后，AlignCameraWithComposite 会把镜头临时放回旧图坐标系；这时当前图与镜头
+            // legacy 帧中切图后，AlignCameraWithComposite 会把镜头临时放回旧图坐标系；这时当前图与镜头
             // 坐标系本来就不同，不能拿它做“新图视野覆盖”判定，否则会把镜头甩到记忆位置
             // （2026-12-08 bug41：连续横移过缝时突然跳到出生图右上）。等下一帧恢复镜头后再验。
+            // native 不做旧帧对齐（camAligned 恒为 false），焦点覆盖兜底与 legacy 共用本逻辑。
             if (camAligned) return;
             if (!pending) return;
             pending = false;
@@ -847,7 +867,14 @@ namespace RimExodusBorderless
 
                 var size = driver.RootSize;
                 var target = ClampInsideMap(pendingFallback, current);
-                if (!IsCovered(ViewAt(target, size))) target = SafeInsideMap(current);
+                // 落点不仅要被"当前图 + 邻图"覆盖，还必须在当前图自己的六边形多边形内：
+                // 存档里的 rememberedCameraPos 可能已越界（bug212），ClampInsideMap 夹到方形角落会落在
+                // 六边形外；下一帧 CameraFocusFollow 会判为离开当前图并解除 manualFocus，把焦点切回去。
+                if (!CameraFocusFollow.CurrentMapPolygonContains(current, target.x, target.z)
+                    || !IsCovered(ViewAt(target, size)))
+                    target = SafeInsideMap(current);
+                if (!CameraFocusFollow.CurrentMapPolygonContains(current, target.x, target.z))
+                    target = new Vector3(current.Size.x * 0.5f, 0f, current.Size.z * 0.5f);
                 MoveTo(driver, target);
                 Log.Message("[RimExodus.Borderless] focus guard: map=" + current.uniqueID
                     + " was=" + view.minX + "," + view.minZ + " " + view.Width + "x" + view.Height
