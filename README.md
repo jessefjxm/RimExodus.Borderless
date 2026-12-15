@@ -48,7 +48,7 @@ RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExod
 | **镜头** | 能连续走、自动换图、能往外看邻居 | 有效图并集范围、绝不强制缩放、焦点三规则、空图回焦、点击归属、点击不跳格 |
 | **接缝视觉** | 两张图之间看不出缝 | void 垫底、顶点裁决、单图不垫假地形 |
 | **接缝内容** | 两边是同一个世界，不是两张各画各的 | 地形/屋顶/岩/建筑/污物厚度镜像、污物补齐、物品只留一份、影子只读、建筑过滤、void 清理 |
-| **防呆** | 不红字、不刷屏、不被踢出地图 | 接缝扣留、跨图近战兜底、特殊树、信件防刷屏、殖民者栏隐藏空图、旧档空壳、中文名 |
+| **防呆** | 不红字、不刷屏、不被踢出地图 | 接缝扣留、跨图近战兜底、特殊树、信件防刷屏、殖民者栏隐藏空图、旧档空壳 |
 
 > 另有 **降频地图的 tick 白名单**（2026-12-13 自视觉兼容包迁入，`Source/TickWhitelist.cs`）：
 > **让下雪、结冰等影响地面视觉效果的 Tick 不再因为性能优化而减速，邻居地图也能同步下雪、结冰**；
@@ -58,7 +58,8 @@ RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExod
 
 | 层 | 谁 |
 |---|---|
-| 帧宿主 / 合成 / 邻图绘制 / 天色光照 | RE + REF |
+| 帧宿主 / 合成 / 邻图绘制 | RE + REF |
+| native 天色单 owner / 跨 biome 网格 | Borderless（EH 激活、非根图层、非无缝/口袋图时整组退回上游路径） |
 | 镜头范围 / 自动切图 / 点击归属 | Borderless |
 | 铺图 / 接缝内容 / 防呆 | Borderless |
 | 接缝 void 垫底 | RE 本体（Borderless 旧副本自动让位，只加“单图不垫”闸门） |
@@ -207,8 +208,7 @@ RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExod
 
 ### 10. 汉化
 
-`Languages/ChineseSimplified/DefInjected/` 给本体可见 Def 补中文；`MapParent_SeamlessTile.Label` 在 C# 里硬编码，
-DefInjected 改不到，所以另有 `Patches_LabelOverride.cs`（getter Postfix → Keyed 词条）。
+`Languages/ChineseSimplified/DefInjected/` 给本体可见 Def 补中文；本包设置页文案在 `Languages/*/Keyed/`。
 
 ### 11. 降频地图的 tick 白名单（`Source/TickWhitelist.cs`，2026-12-13 自 Waves 兼容包迁入）
 
@@ -247,7 +247,6 @@ RimExodus 会按「降频地图 tick 比例」跳过邻图的一部分 `MapPreTi
 | `JobGiver_AIFightEnemy.TryGiveJob` | Postfix (Priority.Last) | 只丢弃非玩家单位的跨图 AttackMelee 兜底；修 `10 jobs in one tick` | `blockCrossMapMeleeFallback` |
 | `GenStep_SpecialTrees.Generate` | Prefix | 无缝图且起始点未设置时跳过特殊树；修 1210 条 `Accessing player start spot` | `skipSpecialTreesOnSeamlessMaps` |
 | `ColonistBar.CheckRecacheEntries` | Prefix/Postfix | 隐藏无人图分组（可含当前空图） | `hideEmptyMapGroups` / `hideCurrentEmptyMapGroup` |
-| `MapParent_SeamlessTile.get_Label` | Postfix | 硬编码 Label 的汉化 | — |
 
 > 全部补丁都是"拿不到目标就安全降级"：找不到方法/字段只记 Warning，不改变原版行为。
 > `[HarmonyPatch]` 类用**逐类**绑定（`PatchAllResilient`）——`harmony.PatchAll()` 在一个类失败时会把
@@ -314,11 +313,11 @@ dotnet build Source/RimExodusBorderless.csproj -c Release -t:Rebuild \
 | 开关 | 用途 |
 |---|---|
 | `-borderlesslog` | 打开本包的诊断输出（相机范围、休眠扣留、邻圈唤醒、焦点跟随、接缝垫底） |
-| `%TEMP%\rex-force-upstream-compat` | dev A/B：强制 4 个上游 PR 兼容补丁生效（在“已修”的本地 RE 上验证补丁本身） |
+| `%TEMP%\rex-force-upstream-compat` | dev A/B：强制 3 项上游兼容补丁生效（在“已修”的本地 RE 上验证补丁本身） |
 | `%TEMP%\rex-no-view-origin-fix` | dev A/B：单独放行视图偏移兼容补丁 |
 
-启动日志里的 `[RimExodus.Borderless] upstream-fix probe:` 一行会说明 4 个上游 PR 兼容补丁当前是
-`compat-active` 还是 `compat-stand-down`（RE 已带修复时让位）。对应上游 PR：视图偏移 #11、地块图名 #13、
+启动日志里的 `[RimExodus.Borderless] upstream-fix probe:` 一行会说明 3 项上游兼容补丁当前是
+`compat-active` 还是 `compat-stand-down`（RE 已带修复时让位）。对应上游 PR：视图偏移 #11、
 快照岩体 #14、跨图点击镜头 #15。
 
 正常游玩零日志。更早的逐帧探针 / 自动过缝测试钩子（`-borderlessframeprobe`、

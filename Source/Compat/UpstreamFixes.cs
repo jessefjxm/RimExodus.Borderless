@@ -8,12 +8,12 @@ using Verse;
 namespace RimExodusBorderless
 {
     /// <summary>
-    /// 上游修复探测（2026-12-13）。
+    /// 上游修复探测（2026-12-13；2026-12-15 起为 3 项兼容补丁）。
     ///
-    /// 【为什么需要】2026-12-12 给上游 RimExodus 提了 4 个最小修复 PR（#11 视图偏移、#13 地块图名
-    /// 本地化、#14 快照只认自然岩石、#15 跨图点击用浮点镜头）。这些修复一旦进了装机 RE，Borderless
-    /// 里对应的兼容补丁就是"重复 patch"；但上游合并/发布的时间不确定，直接删补丁会让用旧版 RE 的
-    /// 玩家丢修复（bug102 就是这么被删了 Borderless 侧、而工坊 RE 还没有的）。
+    /// 【为什么需要】2026-12-13 起 Borderless 给 3 个上游 RimExodus 修复 PR（#11 视图偏移、
+    /// #14 快照只认自然岩石、#15 跨图点击用浮点镜头）保留了兼容补丁。这些修复一旦进了装机 RE，
+    /// Borderless 里对应的兼容补丁就是"重复 patch"；但上游合并/发布的时间不确定，直接删补丁会让
+    /// 用旧版 RE 的玩家丢修复（bug102 就是这么被删了 Borderless 侧、而工坊 RE 还没有的）。
     ///
     /// 【策略】补丁**留在 Borderless**，运行时按装机 RE 的实际内容决定是否生效：
     ///   - RE 已含修复 → 补丁不绑定 / 入口直接放行，日志写明"上游已修，本包让位"；
@@ -24,7 +24,6 @@ namespace RimExodusBorderless
     /// 【怎么判】只看元数据/IL，不执行 RE 代码，也不依赖 RE 版本号（版本号要等作者发版才变）：
     ///   - 视图偏移：`SeamlessViewProjection` 出现名字含 `ViewOffset` 的静态方法，或 `TryProject` 的
     ///     IL 调用了这类方法（覆盖 #11 与本地 9619c0f 的浮点精确偏移）。
-    ///   - 地块图名：`MapParent_SeamlessTile.get_Label` 的 IL 里不再有硬编码字面量 "Seamless Tile Map"。
     ///   - 快照岩体：`SeamlessSeamOverride` 出现 `NaturalRockOrNull`，或 `ReadReference` 的 IL 直接
     ///     引用 `isNaturalRock` / `NaturalRockOrNull`。
     ///   - 点击镜头：RE 的 `Patch_Selector_SelectInternal.Prefix` 的 IL 引用 `CameraPosition`
@@ -45,7 +44,6 @@ namespace RimExodusBorderless
         private static bool probed;
         private static bool forceCompat;
         private static bool viewOffsetFixed;
-        private static bool labelLocalized;
         private static bool snapshotRockFixed;
         private static bool selectorFloatFixed;
 
@@ -66,16 +64,6 @@ namespace RimExodusBorderless
             {
                 Probe();
                 return viewOffsetFixed;
-            }
-        }
-
-        /// <summary>RE 的地块图名已走 Keyed 词条 → 本包标签补丁让位。</summary>
-        internal static bool LabelLocalized
-        {
-            get
-            {
-                Probe();
-                return labelLocalized;
             }
         }
 
@@ -105,7 +93,6 @@ namespace RimExodusBorderless
             Probe();
             Log.Message("[RimExodus.Borderless] upstream-fix probe: "
                 + "view-offset=" + Describe(viewOffsetFixed)
-                + ", tile-label=" + Describe(labelLocalized)
                 + ", snapshot-rock=" + Describe(snapshotRockFixed)
                 + ", click-camera=" + Describe(selectorFloatFixed)
                 + (forceCompat ? " (forced by %TEMP%\\" + ForceSwitch + ")" : string.Empty));
@@ -120,7 +107,6 @@ namespace RimExodusBorderless
             probed = true;
             forceCompat = FileExistsInTemp(ForceSwitch);
             viewOffsetFixed = ProbeViewOffset();
-            labelLocalized = ProbeLabelLocalized();
             snapshotRockFixed = ProbeSnapshotRock();
             selectorFloatFixed = ProbeSelectorFloat();
         }
@@ -149,25 +135,6 @@ namespace RimExodusBorderless
                         name.IndexOf("ViewOffset", StringComparison.Ordinal) >= 0
                         || name.IndexOf("OffsetPrecise", StringComparison.Ordinal) >= 0)) return true;
                 }
-            }
-            catch
-            {
-            }
-            return false;
-        }
-
-        // ------------------------------------------------------------------ 地块图名
-
-        private static bool ProbeLabelLocalized()
-        {
-            try
-            {
-                var type = FindType("RimExodus.MapParent_SeamlessTile");
-                if (type == null) return false;
-                var getter = type.GetMethod("get_Label", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                if (getter == null) return false;
-                // 读到 IL 且确认硬编码字面量没了，才算“上游已改 Keyed”；读不到 IL 按未修处理。
-                return StringLiteralPresence(getter, "Seamless Tile Map") == false;
             }
             catch
             {

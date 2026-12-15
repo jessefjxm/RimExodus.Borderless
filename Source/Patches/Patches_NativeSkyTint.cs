@@ -19,6 +19,11 @@ namespace RimExodusBorderless
     /// （bug73 实测：切图帧全屏 luma 80.1，相邻帧 60.6，亮 +32%）。
     /// `lastSubmitFrame` 只做同帧去重；一旦早提交过，后一次正确 host 的提交会被去重挡掉，
     /// 所以**调用点本身**必须在切图之后。
+    ///
+    /// 门控（2026-12-15）：是否接管由 `NativeSkyMesh.Build` 内的 <see cref="NativeSkyGate"/> 判定——
+    /// EH 激活、1.7 非根图层（如 GravTide 海底图）、pocket/无效/非根/Space host 时 Build 返回 false，
+    /// 本补丁既不提交网格也不调用 MarkActive，`Patch_NativeVisualOwner` 因 activeFrame 不是本帧而放行原版。
+    /// 提交成功后调用 <see cref="NativeSkyMesh.MarkActive"/> 记录本帧有效图集合，供同帧视觉单 owner 判定。
     /// </summary>
     [StaticConstructorOnStartup]
     [HarmonyPatch(typeof(Game), nameof(Game.UpdatePlay))]
@@ -73,6 +78,8 @@ namespace RimExodusBorderless
             tintMaterial.renderQueue = 4000;
             Graphics.DrawMesh(NativeSkyMesh.Mesh, Matrix4x4.identity, tintMaterial,
                 0, null, 0, null, false, false);
+            // 只有网格真正提交后才标记本帧生效；Build 失败/门控关闭时 activeFrame 不更新。
+            NativeSkyMesh.MarkActive(host);
         }
     }
 

@@ -108,7 +108,7 @@ namespace RimExodusBorderless
 
             Log.Message("[RimExodus.Borderless] build=backport-1.1.0");
             RenderBackend.LogStartup();
-            // 2026-12-13：报告 4 个上游 PR 兼容补丁的探测结果（RE 已修 → 本包让位）。
+            // 2026-12-13：报告 3 项上游兼容补丁的探测结果（RE 已修 → 本包让位）。
             UpstreamFixes.LogReport();
             Log.Message("[RimExodus.Borderless] loaded. GetPatchedMethods: "
                 + harmony.GetPatchedMethods().Count() + " methods; tickWeather=" + Settings.whitelistWeather
@@ -206,7 +206,7 @@ namespace RimExodusBorderless
             TryBind(harmony, "SectionLayer_LightingOverlay.Regenerate (hide void lighting)",
                 () => AccessTools.Method(typeof(SectionLayer_LightingOverlay), nameof(SectionLayer_LightingOverlay.Regenerate)),
                 typeof(Patch_HideVoidLighting), null, "Postfix");
-            // native 视觉单 owner：host 完整光照，邻图只留 glow；只在 native + 总开关下生效。
+            // native 视觉单 owner：所有地图光照层只留 glow，天色由全视野网格提供；只在 native + 总开关下生效。
             TryBind(harmony, "MapDrawLayer.DrawLayer (native visual owner)",
                 () => AccessTools.Method(typeof(MapDrawLayer), nameof(MapDrawLayer.DrawLayer)),
                 typeof(Patch_NativeVisualOwner), "Prefix", "Postfix");

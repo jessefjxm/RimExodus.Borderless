@@ -52,6 +52,4 @@
   <RimExodusBorderless_SettingsAutoLoadRingLabel>自动加载环数（当前 {0} 环；0=不预生成，1=只补一圈）</RimExodusBorderless_SettingsAutoLoadRingLabel>
 
   <RimExodusBorderless_SettingsNote>以上各项都还受最上面的总开关门控。自动铺周边地图、连续摄像头、殖民者栏过滤都默认开启，且各有独立开关。本页按 native（REF 地图底层 + 高兼容性原版邻图渲染）验收；legacy 只作回退，legacy 下的问题不在支持范围。</RimExodusBorderless_SettingsNote>
-
-  <RimExodusBorderless_SeamlessTileMapLabel>无缝地块</RimExodusBorderless_SeamlessTileMapLabel>
 </LanguageData>

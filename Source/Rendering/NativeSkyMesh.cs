@@ -15,8 +15,19 @@ namespace RimExodusBorderless
     /// - `SeamlessViewProjection.TryProject`（link.offset）
     /// - `SeamlessDormancyManager.IsDormant` / `IncrementalMapGenerator.IsGenerating`
     ///
-    /// 全视野网格直接覆盖 host + 邻图；host 自己的 lighting section 会保留（视觉单 owner 只换材质），
-    /// 本网格负责接缝/邻图的天色，避免每图各染一层造成 double tint。
+    /// 全视野网格直接覆盖 host + 参与的有效邻居，是这一组可见地图的唯一色彩通道：
+    /// **所有地图**（含 host）的 `SectionLayer_LightingOverlay` 都由视觉单 owner 换成 glow-only 材质，
+    /// 不是 host 保留完整光照；本网格避免每图各染一层造成 double tint。
+    ///
+    /// 门控（2026-12-15，见 <see cref="NativeSkyGate"/>）：EH 激活、1.7 下 host 或任一参与邻居
+    /// `!IsRootSurface`（如 GravTide 海底图）、host pocket/无效/非根/Space 时 `Build` 返回 false，
+    /// 整组关闭（不提交网格，`Patch_NativeVisualOwner` 也不接管），退回上游/原版路径。
+    /// 跨 biome 混合、24 格融合带、8 格步长与缓存逻辑保持不变。
+    ///
+    /// 同帧一致性：`Build` 成功 + `Patch_NativeSkyTint` 真正 `DrawMesh` 提交后调用
+    /// <see cref="MarkActive"/> 记录 `activeFrame` 与网格实际覆盖的图集合；
+    /// `Patch_NativeVisualOwner` 仅在 `activeFrame == Time.frameCount` 且当前图层 map 属于该集合时
+    /// 才剥离/跳过原版天空，否则一律放行（Build 失败/未提交时旧帧号不匹配，自然退回原版）。
     /// </summary>
     internal static class NativeSkyMesh
     {
@@ -53,11 +64,81 @@ namespace RimExodusBorderless
         private static int lastColorFrame = -9999;
         private static bool cacheValid;
 
+        private static int activeFrame = -1;
+        private static Map activeHost;
+        private static readonly HashSet<int> activeMapIds = new HashSet<int>();
+
         internal static Mesh Mesh => mesh;
+
+        /// <summary>
+        /// 本帧网格已实际提交后由 <see cref="Patch_NativeSkyTint"/> 调用：记录帧号与网格实际覆盖的
+        /// 地图集合（host + 参与网格的邻居）。只有该集合内的地图在本帧才会被视觉单 owner 接管；
+        /// 任何 Build 失败/门控关闭/未提交都不会刷新 activeFrame，`Patch_NativeVisualOwner` 放行原版。
+        /// </summary>
+        internal static void MarkActive(Map hostMap)
+        {
+            activeFrame = -1;
+            activeHost = null;
+            activeMapIds.Clear();
+            try
+            {
+                if (hostMap == null || hostMap.Disposed) return;
+                // 缓存命中时 maps 保留上一次成功构建的条目，必须与 host 对应；拿不准就不接管。
+                if (maps.Count == 0 || !ReferenceEquals(maps[0].map, hostMap)) return;
+                for (var i = 0; i < maps.Count; i++)
+                {
+                    var map = maps[i].map;
+                    if (map == null || map.Disposed) continue;
+                    activeMapIds.Add(map.uniqueID);
+                }
+                if (activeMapIds.Count == 0) return;
+                activeHost = hostMap;
+                activeFrame = Time.frameCount;
+            }
+            catch
+            {
+                activeFrame = -1;
+                activeHost = null;
+                activeMapIds.Clear();
+            }
+        }
+
+        /// <summary>本帧是否已成功提交天空网格（activeFrame == Time.frameCount）。</summary>
+        internal static bool ActiveThisFrame
+        {
+            get
+            {
+                try
+                {
+                    return activeFrame == Time.frameCount && activeHost != null;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+        }
+
+        /// <summary>当前帧该 map 是否属于已提交天空网格的覆盖图（host 或参与邻居）。</summary>
+        internal static bool IsActiveMapForCurrentFrame(Map map)
+        {
+            try
+            {
+                if (map == null || map.Disposed) return false;
+                if (activeFrame != Time.frameCount || activeHost == null) return false;
+                return activeMapIds.Contains(map.uniqueID);
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         internal static bool Build(Map hostMap)
         {
             if (hostMap == null || hostMap.Disposed) return false;
+            // EH 激活 / host 非根层 / pocket / 无效 tile / Space → 整组关闭（见 NativeSkyGate）。
+            if (!NativeSkyGate.CanOwnNativeSky(hostMap)) return false;
             if (!DebugViewSettings.drawLightingOverlay) return false;
 
             var driver = Find.CameraDriver;
@@ -69,9 +150,19 @@ namespace RimExodusBorderless
                 mesh.MarkDynamic();
             }
 
-            maps.Clear();
             neighbors.Clear();
             SeamlessTileGraph.PopulateNeighbors(hostMap, neighbors);
+            for (var i = 0; i < neighbors.Count; i++)
+            {
+                var neighbor = neighbors[i];
+                if (neighbor.map == null || neighbor.map.Disposed) continue;
+                // 参与网格的任一有效邻居都必须是非 pocket/Space 的根地表图（1.7 IsRootSurface）；
+                // 任一不满足就整组关闭，绝不把非根层图混进 root 多边形。
+                if (!NativeSkyGate.IsEligibleSkyMap(neighbor.map)) return false;
+#if RIMWORLD_1_7
+                if (neighbor.map.Tile.Layer != hostMap.Tile.Layer) return false;
+#endif
+            }
 
             var view = driver.CurrentViewRect;
             var signature = GeometrySignature(hostMap, view);
@@ -81,6 +172,10 @@ namespace RimExodusBorderless
 
             var hostPoly = PolygonOf(hostMap);
             if (hostPoly == null || hostPoly.Count < 3) return false;
+
+            // 只有确定要重建时才清空 maps：缓存命中时保留上次成功构建的图集合，
+            // 供 MarkActive 记录 Mesh 实际覆盖的 host/邻居（不要提前 Clear）。
+            maps.Clear();
             maps.Add(new MapEntry(hostMap, hostPoly, SkyOf(hostMap), Vector2.zero));
 
             for (var i = 0; i < neighbors.Count; i++)

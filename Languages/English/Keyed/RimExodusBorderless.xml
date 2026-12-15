@@ -52,7 +52,5 @@
   <RimExodusBorderless_SettingsAutoLoadRingLabel>Auto-load rings (currently {0}; 0 = don't pre-generate, 1 = one ring)</RimExodusBorderless_SettingsAutoLoadRingLabel>
 
   <RimExodusBorderless_SettingsNote>Everything here is also gated by the master switch above. Auto-generated surrounding maps, the continuous camera and the colonist-bar filter are on by default; each has its own toggle. This page is validated on the native path (REF map backend + high-compatibility native neighbour rendering); the legacy backend is fallback only and issues on it are out of scope.</RimExodusBorderless_SettingsNote>
-
-  <RimExodusBorderless_SeamlessTileMapLabel>Seamless Tile Map</RimExodusBorderless_SeamlessTileMapLabel>
 </LanguageData>
 
