@@ -19,8 +19,8 @@ namespace RimExodusBorderless
     /// ② 环数 0 时不扫描（完全交回主 mod 的按需预加载）。
     ///
     /// 纪律：只补空白地块；派系基地/任务地点/营地/休眠图/封存前哨一律跳过（不重复生成、不唤醒）；
-    /// 同一 (源图, 目标地块) 失败后 2500 tick 内不重复排队；单次扫描最多排队 24 张；
-    /// 排队只登记、不在扫描栈里生成。
+    /// 同一 (源图, 目标地块) 失败后 2500 tick 内不重复排队（临时例外源 360 tick 快速重试补丢单）；
+    /// 单次扫描最多排队 24 张；排队只登记、不在扫描栈里生成。
     /// </summary>
     public class BorderlessAutoNeighborLoader : GameComponent
     {
@@ -29,6 +29,13 @@ namespace RimExodusBorderless
 
         /// <summary>同一 (源图, 目标地块) 两次尝试之间的最小间隔（ticks）：约 40 游戏秒 @1 倍速。</summary>
         private const int RetryIntervalTicks = 2500;
+
+        /// <summary>
+        /// 临时例外源（非有效威胁保活图）的快速重试间隔（ticks）：约 6 游戏秒 @1 倍速。
+        /// RE SeamlessTilePreloader 偶发静默丢弃 pending 请求（不会自动重排队）；用 180 tick 扫描节拍
+        /// 持续重发 QueuePreload，直到目标生成出 MapParent（已入队/正在生成时 RE 侧会去重/拒绝重复）。
+        /// </summary>
+        private const int TempRetryIntervalTicks = 360;
 
         /// <summary>单次扫描最多排队多少张（防止 5 环 × 多张有效图时一帧刷出几百个生成任务）。</summary>
         private const int MaxQueuePerPass = 24;
@@ -111,20 +118,14 @@ namespace RimExodusBorderless
             var rings = LoadRing;
             if (rings <= 0) return; // 0 = 不预生成，完全交回主 mod
 
-            // bug226：唯一新增的铺环源 = 当前聚焦 + 非有效 + 在 RE 威胁保活快照中的图。
-            // 防套娃（2026-12-16 修正）：真实 bug226 告警目标（map uid 9，world tile 7715）是家园 ring2，
-            // 不直接邻接任何有效图，所以不能用“邻接有效图”过滤（会挡住真实场景）。改为精确记录：
-            // 由本临时例外源排队生成的目标 tile 记入持久化 bug226TempGeneratedTiles；之后这些临时邻图
-            // 即便自带敌人成为威胁保活并被聚焦，也不再作为铺环源 → 无套娃，且读档后仍有效。
-            // 判定本身含 MasterEnabled / StablePlaying / !IsEffectiveMap 门禁；快照每轮最多取一次
-            // （180 tick/次，非每帧路径；聚焦图有效时 Snapshot() 都不会调用）。
-            Map threatKeepaliveFocus = null;
-            var focused = Find.CurrentMap;
-            if (focused != null
-                && ThreatKeepaliveCache.IsFocusedMapInSnapshot(focused)
-                && !IsBug226TempGeneratedTile(focused.Tile.tileId))
-                threatKeepaliveFocus = focused;
-
+            // bug226 第二轮（2026-12-16 用户反馈）：铺环源 = 有效图 + **所有非休眠威胁保活快照中的
+            // 非有效图**（不再要求当前聚焦；有敌人所以 100% 速度的地图也像有玩家 pawn 的临时地图一样
+            // 持续补缺失外邻，焦点切走/读档后也会继续扫描重试直到补齐）。
+            // 防套娃（持久化标记）：由临时例外源排队生成的目标 tile 记入 bug226TempGeneratedTiles；
+            // 之后这些临时邻图即便自带敌人成为威胁保活（无论是否被聚焦）也不再作为铺环源。
+            // 真实 bug226 告警目标（map uid 9，world tile 7715，家园 ring2）不是临时生成的，仍可铺环。
+            // 快照查询走 ThreatKeepaliveCache 按帧缓存（180 tick/次，非每帧路径）。
+            // IsEffectiveMap 口径不变；有效图正常铺环逻辑不变。
             var maps = Find.Maps;
             var queued = 0;
             for (var i = 0; i < maps.Count && queued < MaxQueuePerPass; i++)
@@ -133,8 +134,11 @@ namespace RimExodusBorderless
                 if (map == null || map.Disposed || map.IsPocketMap) continue;
                 // 只给有效地图（家园 / 有玩家 pawn）铺环；焦点切换、平移、点进无人邻图
                 // 都只是看，不得触发世界生成（bug60，用户 2026-12-09 明确）。
-                // bug226 例外仅限上面认定的“当前聚焦 + 威胁保活”图；IsEffectiveMap 口径不变。
-                if (!IsEffectiveMap(map) && map != threatKeepaliveFocus) continue;
+                // bug226 例外：威胁保活快照中的非有效图（且非本包临时生成标记）也作为铺环源。
+                var isEffective = IsEffectiveMap(map);
+                var keepalive = !isEffective && ThreatKeepaliveCache.IsMapInSnapshot(map);
+                if (!isEffective && !(keepalive && !IsBug226TempGeneratedTile(map.Tile.tileId))) continue;
+                var tempExceptionSource = !isEffective;
 
                 var tile = map.Tile;
                 if (!tile.Valid || tile.Layer != Find.WorldGrid.Surface) continue;
@@ -185,10 +189,12 @@ namespace RimExodusBorderless
                             var key = ((long)from.tileId << 32) | (uint)target.tileId;
                             if (nextAttemptTick.TryGetValue(key, out var retryAt) && now < retryAt) continue;
 
-                            nextAttemptTick[key] = now + RetryIntervalTicks;
+                            // 临时例外源丢单/静默失败后快速重试；有效图保持原 2500 tick 退避。
+                            nextAttemptTick[key] = now
+                                + (tempExceptionSource ? TempRetryIntervalTicks : RetryIntervalTicks);
                             SeamlessTilePreloader.QueuePreload(fromMap, target.tileId);
-                            // 只标记由临时例外源（threatKeepaliveFocus）排出的目标；有效图正常铺环不标记。
-                            if (map == threatKeepaliveFocus)
+                            // 只标记由临时例外源排出的目标；有效图正常铺环不标记。
+                            if (tempExceptionSource)
                                 MarkBug226TempGeneratedTile(target.tileId);
                             queued++;
                             if (restoreSealed)
