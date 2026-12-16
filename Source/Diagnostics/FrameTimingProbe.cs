@@ -1,13 +1,12 @@
 // dev-only（-p:DevProbes=true）：逐帧 wall time + 切图帧分段归因。
 // 门控 = `%TEMP%\rex-frametime.txt` 存在；日志追加写同一文件（先建空文件再开测，测完移进 work/）。
-// 每行：f/dt/up/early/ref/body/focus/tint/pw/pwn/map/cam/cd/t/gc/fw/fs/fpv/frc/clip/clipc/bld/bldc/frz/frzc/mu/muc/dsp/ce/cv
+// 每行：f/dt/up/early/ref/body/focus/pw/pwn/map/cam/cd/t/gc/fw/fs/fpv/frc/clip/clipc/bld/bldc/frz/frzc/mu/muc/dsp/ce/cv
 //   dt    = 与上一帧 UpdatePlay 起点的墙钟差（≈帧时间）
 //   up    = 本帧 Game.UpdatePlay 前缀(p950)→postfix 的总墙钟
-//   early = p950→p90（焦点切换、FrameRepair、tint 提交等所有早于 REF 的前缀）
+//   early = p950→p90（焦点切换、FrameRepair 等所有早于 REF 的前缀）
 //   ref   = p90→REF(Last)之后（REF BeginFrame + 更晚的前缀）
 //   body  = REF 之后→UpdatePlay 结束（tick、所有图的 MapUpdate/绘制提交）
 //   focus = CameraFocusFollow.Tick 内部耗时
-//   tint  = NativeSkyMesh.Build 耗时
 //   pw    = Patch_CurrentMap_Prewarm.Prewarm 内部循环耗时，pwn = 实际重建的 section 数
 //   fw/fs/fpv/frc = Tick 内 EnsureRingAwake / CurrentMap setter(含其前后缀) / PrewarmView / RecollectPlans
 //   clip/clipc = REF MapOverlayClipper.Clip 总耗时/调用数（含其内部 Build）
@@ -63,7 +62,6 @@ namespace RimExodusBorderless
         private static float frameCamDelta;
 
         private static double focusMs;
-        private static double tintMs;
         private static double prewarmMs;
         private static double refMs;
         private static int prewarmSections;
@@ -126,18 +124,6 @@ namespace RimExodusBorderless
         {
             if (start == 0L) return;
             focusMs += ToMs(Stopwatch.GetTimestamp() - start);
-        }
-
-        internal static long TintBegin()
-        {
-            if (!Sampling) return 0L;
-            return Stopwatch.GetTimestamp();
-        }
-
-        internal static void TintEnd(long start)
-        {
-            if (start == 0L) return;
-            tintMs += ToMs(Stopwatch.GetTimestamp() - start);
         }
 
         internal static long PrewarmBegin()
@@ -280,7 +266,7 @@ namespace RimExodusBorderless
             markerEarly = 0L;
             markerAfterRef = 0L;
             frameValid = false;
-            focusMs = tintMs = prewarmMs = refMs = 0.0;
+            focusMs = prewarmMs = refMs = 0.0;
             prewarmSections = 0;
             focusWakeMs = focusSetMs = focusPrewarmMs = focusRecollectMs = 0.0;
             clipMs = buildMs = freezeMs = mapUpdateMs = 0.0;
@@ -363,7 +349,6 @@ namespace RimExodusBorderless
                 .Append(" ref=").Append(refWin.ToString("F2"))
                 .Append(" body=").Append(body.ToString("F2"))
                 .Append(" focus=").Append(focusMs.ToString("F2"))
-                .Append(" tint=").Append(tintMs.ToString("F2"))
                 .Append(" pw=").Append(prewarmMs.ToString("F2"))
                 .Append(" pwn=").Append(prewarmSections)
                 .Append(" map=").Append(frameMapId)
@@ -402,7 +387,7 @@ namespace RimExodusBorderless
                 if (!headerWritten)
                 {
                     headerWritten = true;
-                    File.AppendAllText(Path, "# rex-frametime v2 f dt up early ref body focus tint pw pwn map cam cd t gc fw fs fpv frc clip clipc bld bldc frz frzc mu muc dsp ce cv\n");
+                    File.AppendAllText(Path, "# rex-frametime v3 f dt up early ref body focus pw pwn map cam cd t gc fw fs fpv frc clip clipc bld bldc frz frzc mu muc dsp ce cv\n");
                 }
                 File.AppendAllText(Path, buffer.ToString());
             }
@@ -421,7 +406,7 @@ namespace RimExodusBorderless
         private static void Prefix() => FrameTimingProbe.BeginFrame();
     }
 
-    /// <summary>p90：早于 REF 的所有前缀都跑完（焦点 900 / FrameRepair 800 / tint 100）。</summary>
+    /// <summary>p90：早于 REF 的所有前缀都跑完（焦点 900 / FrameRepair 800）。</summary>
     [HarmonyPatch(typeof(Game), nameof(Game.UpdatePlay))]
     internal static class Patch_FrameTimingProbe_EarlyMarker
     {

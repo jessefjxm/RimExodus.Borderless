@@ -59,7 +59,7 @@ RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExod
 | 层 | 谁 |
 |---|---|
 | 帧宿主 / 合成 / 邻图绘制 | RE + REF |
-| native 天色单 owner / 跨 biome 网格 | Borderless（EH 激活、非根图层、非无缝/口袋图时整组退回上游路径） |
+| 光照 / 天色 | 上游 RE/REF 原版路径（各图原版 `SectionLayer_LightingOverlay`，天空色 = 聚焦图 sky）；跨 biome 天空平滑已随旧三件套退役（2026-12-16） |
 | 镜头范围 / 自动切图 / 点击归属 | Borderless |
 | 铺图 / 接缝内容 / 防呆 | Borderless |
 | 接缝 void 垫底 | RE 本体（Borderless 旧副本自动让位，只加“单图不垫”闸门） |
@@ -344,6 +344,10 @@ dotnet build Source/RimExodusBorderless.csproj -c Release -t:Rebuild \
 - **还没闭环**：1 格黑线（bug83）、旧档接缝数据不一致（bug87–91 那类）仍在收尾；多层兜底是遮不是根治。
 - **设计非 bug**：接缝可搬运物品只有一份，只能在“主人图”那一侧搬；海岸补铺的直边/深海带是 RE 设计
   （边界必须是深海），不是 Borderless 接缝 bug。
+- **跨 biome 天空平滑已退役（2026-12-16）**：旧 native 天色三件套（光照层 glow-only 材质 + 全视野天空网格）
+  已移除，光照/天色回到上游 RE/REF 原版路径（各图原版 `SectionLayer_LightingOverlay`，天空色 = 聚焦图 sky）。
+  相邻图不再显示各自生物群系/天气的天空色，所有参与图统一跟随聚焦图天空（上游「邻居地图天色跟随当前图」口径）；
+  跨 biome 天空平滑特性不再提供，室内局部灯光也不再被天空色二次相乘。
 
 ---
 

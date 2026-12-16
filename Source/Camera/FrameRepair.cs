@@ -36,7 +36,7 @@ namespace RimExodusBorderless
     /// （= 原版切图的镜头语义），并在必要时再夹到"整屏都在本图内"的安全矩形。
     /// 该兜底在 legacy 与 native 后端都启用（2026-12-15 bug212：native 下曾被提前返回跳过而复发）。
     /// 调用点在 `Game.UpdatePlay` 的 Priority.First(800) 前缀（`BeforePlans`）：晚于焦点跟随(900)、
-    /// 早于 `Patch_NativeSkyTint`(100) 与 REF `MapRenderService.BeginFrame`(Priority.Last=0)，因此
+    /// 早于 REF `MapRenderService.BeginFrame`(Priority.Last=0)，因此
     /// native 下镜头移动发生在 REF 按视野收集本帧计划之前。连续过缝/自动焦点跟随
     /// （`MarkPreservedCameraSwitch`）仍跳过本兜底；legacy 旧帧锁相机路径不做额外动作。
     /// </summary>
@@ -227,7 +227,7 @@ namespace RimExodusBorderless
             FrameProbe.ResetFrameMeshCount();
             frameStarted = Time.frameCount;
             // native 也启用焦点切换覆盖兜底（2026-12-15 bug212）；此处晚于焦点跟随(900)、早于
-            // NativeSkyTint(100) 与 REF BeginFrame(Last)，镜头移动先于本帧计划收集。
+            // REF BeginFrame(Last)，镜头移动先于本帧计划收集。
             ValidateFocusSwitch();
             var current = Find.CurrentMap;
             VisibleRingGuard.PrewarmApproach();

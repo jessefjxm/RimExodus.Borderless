@@ -23,7 +23,7 @@ namespace RimExodusBorderless
     ///    天气/温度/风/积雪/结冰，邻图的雪与冰不再慢 N 倍。
     /// 另外附带 RimExodus 世界对象的简体中文词条（见 Languages/ChineseSimplified/DefInjected）。
     ///
-    /// 完整功能地图（五块：铺图 / 镜头 / 接缝视觉 / 接缝内容 / 防呆）与 native owner 分工见
+    /// 完整功能地图（五块：铺图 / 镜头 / 接缝视觉 / 接缝内容 / 防呆）与 owner 分工见
     /// docs/design/borderless-feature-map.md；上面只是本类构造时注册的主要入口。
     ///
     /// 2026-12-04：RimExodus 分支 `feature/endless-view` 被上游拒绝后，把它相对 Borderless v1.0.0 的
@@ -206,10 +206,9 @@ namespace RimExodusBorderless
             TryBind(harmony, "SectionLayer_LightingOverlay.Regenerate (hide void lighting)",
                 () => AccessTools.Method(typeof(SectionLayer_LightingOverlay), nameof(SectionLayer_LightingOverlay.Regenerate)),
                 typeof(Patch_HideVoidLighting), null, "Postfix");
-            // native 视觉单 owner：所有地图光照层只留 glow，天色由全视野网格提供；只在 native + 总开关下生效。
-            TryBind(harmony, "MapDrawLayer.DrawLayer (native visual owner)",
-                () => AccessTools.Method(typeof(MapDrawLayer), nameof(MapDrawLayer.DrawLayer)),
-                typeof(Patch_NativeVisualOwner), "Prefix", "Postfix");
+            // 2026-12-16：native 天色三件套（光照层 glow-only 材质 + 全视野天空网格）已退役，
+            // 光照/天色恢复由上游 RE/REF 原版路径负责（各图原版 SectionLayer_LightingOverlay +
+            // 聚焦图 sky）；本包不再替换光照材质、不提交全视野天空网格、不跳过 ExteriorLightingOverlay。
         }
 
         /// <summary>绑定一个补丁类的方法；目标/方法缺失只记一条 Warning，安全降级 = 原版行为。</summary>
