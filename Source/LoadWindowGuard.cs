@@ -101,6 +101,7 @@ namespace RimExodusBorderless
             {
                 if (Current.Game != null && Current.ProgramState == ProgramState.Playing) return;
                 VisibleRingGuard.ResetForLoad();
+                ThreatKeepaliveCache.ResetForLoad();
                 CameraFocusFallback.ResetForLoad();
                 CameraRange.ResetForLoad();
                 FrameRepair.ResetForLoad();

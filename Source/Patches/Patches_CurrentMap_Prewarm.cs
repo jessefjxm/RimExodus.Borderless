@@ -46,7 +46,10 @@ namespace RimExodusBorderless
                     CameraPan.ClampIntoEffectiveUnion(Find.CameraDriver);
                 // 进图就唤醒新当前图的休眠邻圈（之后由 EnsureRingAwakePeriodic 兜底补唤醒）：
                 // 合成在 tick 之前建，晚一帧就会缺图。
-                VisibleRingGuard.EnsureRingAwake(value);
+                // 此时相机仍是新图 rememberedCameraPos（告警跳转/点击的最终镜头由调用方随后写入），
+                // 因此只做威胁保活/可解析有效图判定；range 解析失败时以当前图为中心的唤醒留给
+                // 下一帧相机落定后的 BeforePlans/Periodic（bug226，避免点击瞬态误判破坏 bug80）。
+                VisibleRingGuard.EnsureRingAwake(value, cameraSettled: false);
             }
             if (!switchShot || value == null) return;
             SwitchShotDump(value);
@@ -81,6 +84,10 @@ namespace RimExodusBorderless
             if (value == null) return;
             var current = Find.CurrentMap;
             if (current == null || current == value || value.Disposed) return;
+
+            // bug226：切图前记下旧图/旧镜头世界坐标，下一帧相机落定后判定是否为“外部跳转”
+            // （非连续）聚焦到非有效图，决定是否给当前 host 独立镜头范围。
+            CameraRange.NoteFocusSwitch(current, value);
 
             // 切图前让 CameraDriver 的视野矩形缓存失效：新图第一帧渲染必须按**新图**重算视区，
             // 否则会拿着旧图的视区去裁剪 section，一帧什么都画不出来（实测切图帧整屏黑）。

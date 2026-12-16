@@ -95,6 +95,14 @@ namespace RimExodusBorderless
             var rings = LoadRing;
             if (rings <= 0) return; // 0 = 不预生成，完全交回主 mod
 
+            // bug226：唯一新增的铺环源 = 当前聚焦 + 非有效 + 在 RE 威胁保活快照中的图。
+            // 判定本身含 MasterEnabled / StablePlaying / !IsEffectiveMap 门禁；快照每轮最多取一次
+            // （180 tick/次，非每帧路径；聚焦图有效时 Snapshot() 都不会调用）。
+            Map threatKeepaliveFocus = null;
+            var focused = Find.CurrentMap;
+            if (focused != null && ThreatKeepaliveCache.IsFocusedMapInSnapshot(focused))
+                threatKeepaliveFocus = focused;
+
             var maps = Find.Maps;
             var queued = 0;
             for (var i = 0; i < maps.Count && queued < MaxQueuePerPass; i++)
@@ -103,7 +111,8 @@ namespace RimExodusBorderless
                 if (map == null || map.Disposed || map.IsPocketMap) continue;
                 // 只给有效地图（家园 / 有玩家 pawn）铺环；焦点切换、平移、点进无人邻图
                 // 都只是看，不得触发世界生成（bug60，用户 2026-12-09 明确）。
-                if (!IsEffectiveMap(map)) continue;
+                // bug226 例外仅限上面认定的“当前聚焦 + 威胁保活”图；IsEffectiveMap 口径不变。
+                if (!IsEffectiveMap(map) && map != threatKeepaliveFocus) continue;
 
                 var tile = map.Tile;
                 if (!tile.Valid || tile.Layer != Find.WorldGrid.Surface) continue;

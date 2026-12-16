@@ -109,8 +109,17 @@ namespace RimExodusBorderless
         /// <summary>
         /// 反方向补洞（2026-11-30）：图已经是休眠状态、随后才变成"当前图的邻图"（镜头挪过去/切图），
         /// 它不会被画 → 黑。这里把当前图这一圈的休眠图唤醒（手动休眠的尊重不动），再按降频冻结。
+        ///
+        /// bug226（2026-12-16）：
+        /// - 当前图非有效时，只有两种情形改为**以当前图自己为中心**唤醒直接邻圈 + 几何第二圈：
+        ///   ① 当前图 == 当前聚焦且处于 RE 威胁保活快照中（即使与有效图相邻、range owner 可解析）；
+        ///   ② 相机已落定且 range 解析失败（镜头已不在任何有效图范围，典型是告警/外部跳转）。
+        /// - 保留 bug80：普通无效图 + 镜头仍在有效范围 + 不在保活快照 → 仍解析到有效 range owner 唤醒。
+        /// - cameraSettled=false：CurrentMap setter Postfix 时相机还没落到最终位置（仍是新图
+        ///   rememberedCameraPos / 调用方随后才 JumpToCurrentMapLoc），range 解析失败不在此刻定性，
+        ///   交给下一帧相机落定后的调用（BeforePlans / Periodic）；保活与可解析的有效图仍立即处理。
         /// </summary>
-        internal static void EnsureRingAwake(Map current)
+        internal static void EnsureRingAwake(Map current, bool cameraSettled = true)
         {
             if (!Enabled || !LoadWindowGuard.StablePlaying || current == null || current.Disposed) return;
 
@@ -124,17 +133,29 @@ namespace RimExodusBorderless
 #endif
             if (!BorderlessAutoNeighborLoader.IsEffectiveMap(current))
             {
-                var driver = Find.CameraDriver;
-                if (driver == null
-                    || !CameraRange.TryFindValidMapAt(CameraPan.RootPosition(driver), current, out var rangeOwner)
-                    || rangeOwner == null || rangeOwner.Disposed)
+                // bug226 ①：当前聚焦 + 威胁保活 → 无条件以当前图为中心（不解析回有效图）。
+                var keepaliveFocused = ThreatKeepaliveCache.IsFocusedMapInSnapshot(current);
+                if (!keepaliveFocused)
                 {
+                    var driver = Find.CameraDriver;
+                    Map rangeOwner = null;
+                    var resolved = driver != null
+                                   && CameraRange.TryFindValidMapAt(CameraPan.RootPosition(driver), current, out rangeOwner)
+                                   && rangeOwner != null && !rangeOwner.Disposed;
+                    if (resolved)
+                    {
+                        current = rangeOwner;
+                    }
+                    else if (!cameraSettled)
+                    {
+                        // 切图瞬态：相机尚未落定，不能据此把加载圈挪到被点中的无效图（bug80）。
 #if RIMEXODUS_DEV_PROBES
-                    DevRingLog(requested, null);
+                        DevRingLog(requested, null);
 #endif
-                    return;
+                        return;
+                    }
+                    // bug226 ②：相机已落定且解析失败 → 保持 current，以当前图自己为中心继续。
                 }
-                current = rangeOwner;
             }
 #if RIMEXODUS_DEV_PROBES
             DevRingLog(requested, current);

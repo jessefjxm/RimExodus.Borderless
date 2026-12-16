@@ -76,6 +76,11 @@ namespace RimExodusBorderless
             {
                 Log.ErrorOnce("[RimExodus.Borderless] focus fallback switch failed: " + ex, 0x0B0D7A01);
             }
+            finally
+            {
+                // bug226：显式回退切图后清除 host 独立范围/待判定状态（不把跳转范围带回有效图）。
+                CameraRange.ClearExternalRange();
+            }
         }
 
         /// <summary>先找当前图的世界邻居（最近），再退化为全区扫描。</summary>

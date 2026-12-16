@@ -39,6 +39,19 @@ namespace RimExodusBorderless
         private static float cachedSizeX = 250f;
         private static float cachedSizeZ = 250f;
 
+        // ---- bug226：外部跳转聚焦非有效图时的 host 独立范围 ----
+        // 仅在“切到非有效图 + 镜头世界坐标跳变”时设置；点击/过缝等连续切图（bug74）绝不设置。
+        private static Map externalHost;
+        private static bool switchPending;
+        private static Map switchFrom;
+        private static Map switchTo;
+        private static Vector3 switchFromPos;
+        private static bool switchFromPosValid;
+        private static int switchFrame = -1;
+        /// <summary>连续切图的镜头世界位置误差容差（格）：点击/过缝保持世界坐标（小数级/取整误差 &lt; 1 格）；
+        /// 告警等外部跳转落点是新位置，远超此值。</summary>
+        private const float SwitchContinuityTolerance = 2f;
+
         /// <summary>点击跨图后短暂免夹窗口（帧号）；避免点击当帧 manualFocus 还未建立时被夹回旧图。</summary>
         internal static int SuppressClampUntilFrame = -1;
 
@@ -78,6 +91,149 @@ namespace RimExodusBorderless
             cachedSizeX = 250f;
             cachedSizeZ = 250f;
             SuppressClampUntilFrame = -1;
+            externalHost = null;
+            switchPending = false;
+            switchFrom = null;
+            switchTo = null;
+            switchFromPos = default(Vector3);
+            switchFromPosValid = false;
+            switchFrame = -1;
+        }
+
+        /// <summary>回退/离开等显式清除 host 独立范围与待判定切图（bug226，仅 native 生效）。</summary>
+        internal static void ClearExternalRange()
+        {
+            var hadState = externalHost != null || switchPending;
+            externalHost = null;
+            switchPending = false;
+            switchFrom = null;
+            switchTo = null;
+            switchFromPos = default(Vector3);
+            switchFromPosValid = false;
+            // legacy 下从未启用过该逻辑（hadState=false）：不动缓存，完全保持既有夹取行为。
+            if (!hadState) return;
+            cachedFrame = -1;
+            cachedSignature = int.MinValue;
+        }
+
+        /// <summary>
+        /// 切图前（`Game.CurrentMap` setter Prefix）记录旧图与切图前镜头世界位置；下一帧相机落定后
+        /// 由 <see cref="ResolvePendingSwitch"/> 用「镜头世界坐标是否跳变」区分外部跳转与连续点击/过缝。
+        /// 不在此处读 MapPawns/IsEffectiveMap（旧图已由调用方确认为当前图）。
+        /// bug226 修正：仅 native 后端启用外部跳转/独立 host 范围逻辑；legacy 直接清状态并返回。
+        /// </summary>
+        internal static void NoteFocusSwitch(Map from, Map to)
+        {
+            if (!RenderBackend.Native)
+            {
+                // legacy 跨图点击的 AlignCameraWithComposite 会先把镜头暂留旧图坐标，切图后判定不可靠；
+                // 按 AC「legacy 保持既有行为」不启用该修复，始终保持 externalHost=null、不改夹取。
+                externalHost = null;
+                switchPending = false;
+                switchFrom = null;
+                switchTo = null;
+                switchFromPos = default(Vector3);
+                switchFromPosValid = false;
+                return;
+            }
+            if (!BorderlessSettings.MasterEnabled) return;
+            if (!LoadWindowGuard.StablePlaying) return;
+            if (from == null || to == null || from == to || to.Disposed) return;
+            externalHost = null; // 离开旧 host：独立范围立即失效
+            if (BorderlessMod.Settings != null && !BorderlessMod.Settings.continuousCamera)
+            {
+                switchPending = false;
+                switchFrom = null;
+                switchTo = null;
+                switchFromPosValid = false;
+                return;
+            }
+            switchPending = true;
+            switchFrom = from;
+            switchTo = to;
+            switchFromPos = default(Vector3);
+            switchFromPosValid = false;
+            try
+            {
+                var driver = Find.CameraDriver;
+                if (driver != null && CameraPan.Ready)
+                {
+                    switchFromPos = CameraPan.RootPosition(driver);
+                    switchFromPosValid = true;
+                }
+            }
+            catch { }
+            switchFrame = Time.frameCount;
+        }
+
+        private static void ResolvePendingSwitch(Map host)
+        {
+            if (!RenderBackend.Native)
+            {
+                if (switchPending || externalHost != null)
+                {
+                    externalHost = null;
+                    switchPending = false;
+                    switchFrom = null;
+                    switchTo = null;
+                    switchFromPosValid = false;
+                }
+                return;
+            }
+            if (!switchPending) return;
+            // 等切图那一帧结束：点击/告警的最终镜头在 setter 之后（甚至 Postfix 之后）才写入，
+            // 不能让 setter 当帧的瞬态 rememberedCameraPos 参与判定（否则会破坏 bug74）。
+            if (Time.frameCount <= switchFrame) return;
+            switchPending = false;
+            var from = switchFrom;
+            var to = switchTo;
+            var fromPos = switchFromPos;
+            var fromPosValid = switchFromPosValid;
+            switchFrom = null;
+            switchTo = null;
+            switchFromPosValid = false;
+            cachedFrame = -1;
+            cachedSignature = int.MinValue;
+            if (host == null || host.Disposed || to != host)
+            {
+                externalHost = null;
+                return;
+            }
+            if (BorderlessAutoNeighborLoader.IsEffectiveMap(host))
+            {
+                externalHost = null;
+                return;
+            }
+            var external = false;
+            var delta = 0f;
+            if (from != null && !from.Disposed && fromPosValid)
+            {
+                if (SeamlessViewProjection.TryProject(from, fromPos, host, out var expected))
+                {
+                    var driver = Find.CameraDriver;
+                    if (driver != null && CameraPan.Ready)
+                    {
+                        var current = CameraPan.RootPosition(driver);
+                        var dx = current.x - expected.x;
+                        var dz = current.z - expected.z;
+                        var d2 = dx * dx + dz * dz;
+                        delta = Mathf.Sqrt(d2);
+                        external = d2 > SwitchContinuityTolerance * SwitchContinuityTolerance;
+                    }
+                    // 相机不可读时不放宽（保守走有效图并集，bug74 优先）。
+                }
+                else
+                {
+                    // 旧图与新 host 不是直接邻接（无法投影到同一世界坐标）：只能是外部跳转。
+                    external = true;
+                }
+            }
+            // from 无效/旧镜头未取到：保守不放宽（只在能证明跳变时启用独立范围）。
+            externalHost = external ? host : null;
+            if (ProbeEnabled && external)
+                Log.Message("[RimExodus.Borderless] camera range: host " + host.uniqueID
+                            + " got independent range after external jump (delta="
+                            + delta.ToString("F1") + ")");
         }
 
         /// <summary>连续摄像头是否接管（总开关 + continuousCamera + 当前地图有效 + 相机私有字段可解析）。</summary>
@@ -274,8 +430,15 @@ namespace RimExodusBorderless
                 cachedHost = null;
                 cachedSignature = int.MinValue;
                 cachedFrame = -1;
+                externalHost = null;
+                switchPending = false;
+                switchFrom = null;
+                switchTo = null;
+                switchFromPosValid = false;
                 return;
             }
+
+            ResolvePendingSwitch(host);
 
             if (cachedFrame == Time.frameCount && cachedHost == host)
             {
@@ -283,13 +446,26 @@ namespace RimExodusBorderless
             }
 
             pending.Clear();
-            var signature = 17;
+            var hostExternal = false;
+            if (!RenderBackend.Native)
+            {
+                externalHost = null; // legacy：外部跳转/独立 host 范围逻辑未启用
+            }
+            else if (externalHost != null)
+            {
+                if (externalHost != host || BorderlessAutoNeighborLoader.IsEffectiveMap(host))
+                    externalHost = null; // 离开/变有效 → 清除独立范围
+                else
+                    hostExternal = true;
+            }
+            var signature = hostExternal ? 18 : 17;
             for (var i = 0; i < Find.Maps.Count; i++)
             {
                 var m = Find.Maps[i];
                 if (m == null || m.Disposed || m.IsPocketMap) continue;
                 // 只有有效地图（家园 / 有玩家 pawn）进入活动范围。当前地图若是无效邻图，焦点可以
-                // 停在它上面（看接缝附近的生物/物体），但镜头仍夹在最近的有效地图里。
+                // 停在它上面（看接缝附近的生物/物体），镜头通常仍夹在最近的有效地图里；
+                // bug226 外部跳转聚焦时由下方 hostExternal 额外加入当前 host 自己的合法方框。
                 if (!BorderlessAutoNeighborLoader.IsEffectiveMap(m)) continue;
                 if (!m.Tile.Valid || m.Tile.Layer != host.Tile.Layer) continue;
 
@@ -312,6 +488,21 @@ namespace RimExodusBorderless
                 signature = signature * 31 + m.Tile.tileId;
                 signature = signature * 31 + Mathf.RoundToInt(ox * 4f);
                 signature = signature * 31 + Mathf.RoundToInt(oz * 4f);
+            }
+
+            if (hostExternal)
+            {
+                // bug226：外部跳转聚焦非有效图时，host 自己的 [2,size-2] 也计入活动范围，
+                // 与相邻有效图并集相容。点击进入非有效图的连续切图不会走到这里（bug74 保持）。
+                pending.Add(new UnionRect
+                {
+                    minX = 2f,
+                    maxX = host.Size.x - 2f,
+                    minZ = 2f,
+                    maxZ = host.Size.z - 2f
+                });
+                signature = signature * 31 + host.uniqueID;
+                signature = signature * 31 + host.Tile.tileId;
             }
 
             cachedFrame = Time.frameCount;
