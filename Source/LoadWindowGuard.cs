@@ -105,6 +105,7 @@ namespace RimExodusBorderless
                 CameraRange.ResetForLoad();
                 FrameRepair.ResetForLoad();
                 CameraFocusFollow.ResetForLoad();
+                SkyTintBlend.ResetForLoad();
             }
             catch
             {
