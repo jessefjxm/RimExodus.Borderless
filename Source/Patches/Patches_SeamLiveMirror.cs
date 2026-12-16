@@ -74,6 +74,41 @@ namespace RimExodusBorderless
             }
         }
 
+        /// <summary>
+        /// 可靠的 `RimExodus_Void` 地形判定缓存（2026-12-16，bug225）。
+        /// 旧实现只在 `SetTerrainPostfix` / `SetRoofPostfix` 里懒初始化 `voidDef`；新进程读档后
+        /// 若还没发生地形/屋顶镜像，`SpawnSetupPostfix` 里的 `voidDef` 仍是 null，检查就 fail-open，
+        /// 镜像副本被生成到邻图的 void 格上（幽灵副本）；下次读档时 `VoidThingCleanup` 销毁
+        /// 幽灵副本又会经 `DestroyPrefix` 级联删掉对侧真建筑。这里直接按 defName 取，不依赖
+        /// 谁先调用过；若 def 确实不存在（非无缝/无该 def）返回 null，维持原有行为。
+        /// </summary>
+        private static TerrainDef VoidDefNow()
+        {
+            if (voidDef == null) voidDef = DefDatabase<TerrainDef>.GetNamedSilentFail(VoidDefName);
+            return voidDef;
+        }
+
+        /// <summary>
+        /// 只在本图销毁、**不**镜像到其它地图（2026-12-16，bug225）。
+        /// `VoidThingCleanup` 清理 void 格上的幽灵副本时调用：临时置位 `mirroring` 守卫，
+        /// 让 `DestroyPrefix` 直接放行，避免把清理动作传播成对侧真建筑的删除。
+        /// 异常由调用方逐项 try/catch 保持（单个失败不中断其余清理）。
+        /// </summary>
+        internal static void DestroyLocalThing(Thing t)
+        {
+            if (t == null) return;
+            var prev = mirroring;
+            mirroring = true;
+            try
+            {
+                t.Destroy(DestroyMode.Vanish);
+            }
+            finally
+            {
+                mirroring = prev;
+            }
+        }
+
         /// <summary>由 `Map.FinalizeInit` 补丁调用：只有完成初始化的图才参与运行时镜像。</summary>
         internal static void MarkFinalized(Map map)
         {
@@ -223,8 +258,8 @@ namespace RimExodusBorderless
             if (map == MapGenerator.mapBeingGenerated && !AllowGenerationWrites) return;
 
             if (!finalizedMaps.Contains(map.uniqueID)) return;   // 非生成期也要求已 finalize
-            if (voidDef == null) voidDef = DefDatabase<TerrainDef>.GetNamedSilentFail(VoidDefName);
-            if (voidDef != null && newTerr == voidDef) return;   // void 是"多边形外"的标记，不跨图复制
+            var voidTerr = VoidDefNow();
+            if (voidTerr != null && newTerr == voidTerr) return;   // void 是"多边形外"的标记，不跨图复制
 
             mirroring = true;
             try
@@ -263,7 +298,7 @@ namespace RimExodusBorderless
                     if (!local.InBounds(other)) continue;
                     var current = other.terrainGrid.TerrainAt(local);
                     if (current == newTerr) continue;
-                    if (voidDef != null && current == voidDef) continue;   // 对方那格是 void：保护
+                    if (voidTerr != null && current == voidTerr) continue;   // 对方那格是 void：保护
                     try
                     {
                         TerrainWriteProbe.Emit("MIRROR frame=" + UnityEngine.Time.frameCount
@@ -367,7 +402,7 @@ namespace RimExodusBorderless
             catch { return; }
             if (map == null || map.Disposed || map.IsPocketMap || !map.Tile.Valid) return;
             if (!finalizedMaps.Contains(map.uniqueID)) return;
-            if (voidDef == null) voidDef = DefDatabase<TerrainDef>.GetNamedSilentFail(VoidDefName);
+            var voidTerr = VoidDefNow();
 
             mirroring = true;
             try
@@ -393,7 +428,7 @@ namespace RimExodusBorderless
                     if (offset.x == int.MinValue) continue;
                     var local = new IntVec3(c.x - offset.x, 0, c.z - offset.z);
                     if (!local.InBounds(other)) continue;
-                    if (voidDef != null && other.terrainGrid.TerrainAt(local) == voidDef) continue;
+                    if (voidTerr != null && other.terrainGrid.TerrainAt(local) == voidTerr) continue;
                     if (other.roofGrid.RoofAt(local) == def) continue;
                     try
                     {
@@ -465,6 +500,9 @@ namespace RimExodusBorderless
             if (!finalizedMaps.Contains(map.uniqueID)) return;
             var cell = __instance.PositionHeld;
             if (!cell.InBounds(map)) return;
+            // 2026-12-16（bug225）：用可靠判定（VoidDefNow），不再依赖 SetTerrain/SetRoof 先调用过。
+            // 目标格是 `RimExodus_Void` 时绝不生成镜像副本，否则读档后会在邻图 void 格留下幽灵副本。
+            var voidTerr = VoidDefNow();
 
             mirroring = true;
             try
@@ -490,7 +528,7 @@ namespace RimExodusBorderless
                     if (offset.x == int.MinValue) continue;
                     var local = new IntVec3(cell.x - offset.x, 0, cell.z - offset.z);
                     if (!local.InBounds(other)) continue;
-                    if (voidDef != null && other.terrainGrid.TerrainAt(local) == voidDef) continue;
+                    if (voidTerr != null && other.terrainGrid.TerrainAt(local) == voidTerr) continue;
                     if (HasSameThing(other, local, __instance)) continue;
                     try
                     {
@@ -566,6 +604,12 @@ namespace RimExodusBorderless
             if (map == null || map.Disposed || map.IsPocketMap || !map.Tile.Valid) return;
             if (!finalizedMaps.Contains(map.uniqueID)) return;
             if (!cell.InBounds(map)) return;
+            // 2026-12-16（bug225）：被销毁实体自己站在 `RimExodus_Void` 上 → 它是幽灵副本，
+            // 不是玩家在真实地形上拆除，不得镜像/级联到覆盖同一世界格的其它图。否则
+            // VoidThingCleanup 读档清理邻图 void 副本时，会把对侧已 finalized 的真建筑
+            // （25 Wall + 7 冰箱 + 1 Autodoor + 1 Column + 1 FloodLight）一并销毁。
+            var voidTerr = VoidDefNow();
+            if (voidTerr != null && map.terrainGrid.TerrainAt(cell) == voidTerr) return;
 
             mirroring = true;
             try

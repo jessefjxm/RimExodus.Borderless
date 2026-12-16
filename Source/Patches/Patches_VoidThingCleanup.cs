@@ -140,7 +140,10 @@ namespace RimExodusBorderless
 
                 for (var i = 0; i < victims.Count; i++)
                 {
-                    try { victims[i].Destroy(DestroyMode.Vanish); } catch { }
+                    // 2026-12-16（bug225）：清理本图 void 幽灵副本时不得触发 SeamLiveMirror.DestroyPrefix
+                    // 的镜像传播（否则会连带删掉覆盖同一世界格的其它图真建筑）。改走 DestroyLocalThing：
+                    // 内部临时置位 mirroring 守卫；异常仍逐项吞掉，单个失败不中断其余清理。
+                    try { SeamLiveMirror.DestroyLocalThing(victims[i]); } catch { }
                 }
 
                 Report(map, all.Count, victims, outsidePoly);
