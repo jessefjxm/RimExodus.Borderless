@@ -36,6 +36,13 @@ namespace RimExodusBorderless
         private int nextCheckTick;
         private int lastPassTick = -1;
 
+        /// <summary>
+        /// 防套娃（bug226 后续）：记录由“当前聚焦威胁保活临时例外源”排队生成的邻图 tileId。
+        /// 这些临时邻图即便之后自带敌人变成威胁保活并被聚焦，也不再作为铺环源继续向外生成；
+        /// 必须随存档持久化（读档后仍记住，否则读档即可套娃）。只存 tileId，不存 Map 引用/不改有效图口径。
+        /// </summary>
+        private List<int> bug226TempGeneratedTiles = new List<int>();
+
         /// <summary>失败退避表（运行态，不序列化）。key = 源 tileId &lt;&lt; 32 | 目标 tileId。</summary>
         private readonly Dictionary<long, int> nextAttemptTick = new Dictionary<long, int>();
 
@@ -62,9 +69,18 @@ namespace RimExodusBorderless
 
         public override void ExposeData()
         {
-            // 全部是运行态：读档后从首 tick 重新收敛。
+            // 运行态：读档后从首 tick 重新收敛。
             nextCheckTick = 0;
             lastPassTick = -1;
+            // 防套娃标记跨档保留（tileId 列表；旧档无此节点时归一为空表）。
+            Scribe_Collections.Look(ref bug226TempGeneratedTiles, "bug226TempGeneratedTiles", LookMode.Value);
+            if (bug226TempGeneratedTiles == null)
+                bug226TempGeneratedTiles = new List<int>();
+            if (Scribe.mode == LoadSaveMode.PostLoadInit && bug226TempGeneratedTiles.Count > 1)
+            {
+                var seen = new HashSet<int>();
+                bug226TempGeneratedTiles.RemoveAll(tileId => !seen.Add(tileId));
+            }
         }
 
         public override void GameComponentTick()
@@ -96,11 +112,17 @@ namespace RimExodusBorderless
             if (rings <= 0) return; // 0 = 不预生成，完全交回主 mod
 
             // bug226：唯一新增的铺环源 = 当前聚焦 + 非有效 + 在 RE 威胁保活快照中的图。
+            // 防套娃（2026-12-16 修正）：真实 bug226 告警目标（map uid 9，world tile 7715）是家园 ring2，
+            // 不直接邻接任何有效图，所以不能用“邻接有效图”过滤（会挡住真实场景）。改为精确记录：
+            // 由本临时例外源排队生成的目标 tile 记入持久化 bug226TempGeneratedTiles；之后这些临时邻图
+            // 即便自带敌人成为威胁保活并被聚焦，也不再作为铺环源 → 无套娃，且读档后仍有效。
             // 判定本身含 MasterEnabled / StablePlaying / !IsEffectiveMap 门禁；快照每轮最多取一次
             // （180 tick/次，非每帧路径；聚焦图有效时 Snapshot() 都不会调用）。
             Map threatKeepaliveFocus = null;
             var focused = Find.CurrentMap;
-            if (focused != null && ThreatKeepaliveCache.IsFocusedMapInSnapshot(focused))
+            if (focused != null
+                && ThreatKeepaliveCache.IsFocusedMapInSnapshot(focused)
+                && !IsBug226TempGeneratedTile(focused.Tile.tileId))
                 threatKeepaliveFocus = focused;
 
             var maps = Find.Maps;
@@ -165,6 +187,9 @@ namespace RimExodusBorderless
 
                             nextAttemptTick[key] = now + RetryIntervalTicks;
                             SeamlessTilePreloader.QueuePreload(fromMap, target.tileId);
+                            // 只标记由临时例外源（threatKeepaliveFocus）排出的目标；有效图正常铺环不标记。
+                            if (map == threatKeepaliveFocus)
+                                MarkBug226TempGeneratedTile(target.tileId);
                             queued++;
                             if (restoreSealed)
                                 Log.Message("[RimExodus.Borderless] auto neighbor: restoring sealed seamless tile "
@@ -196,6 +221,19 @@ namespace RimExodusBorderless
             }
 
             return false;
+        }
+
+        /// <summary>该 tileId 是否由 bug226 临时例外源排队生成（防套娃）。</summary>
+        private bool IsBug226TempGeneratedTile(int tileId)
+            => bug226TempGeneratedTiles != null && bug226TempGeneratedTiles.Contains(tileId);
+
+        /// <summary>记录 bug226 临时例外源排队生成的邻图 tileId（去重；跨档持久化）。</summary>
+        private void MarkBug226TempGeneratedTile(int tileId)
+        {
+            if (bug226TempGeneratedTiles == null)
+                bug226TempGeneratedTiles = new List<int>();
+            if (!bug226TempGeneratedTiles.Contains(tileId))
+                bug226TempGeneratedTiles.Add(tileId);
         }
 
         /// <summary>
