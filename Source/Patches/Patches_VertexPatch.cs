@@ -65,15 +65,26 @@ namespace RimExodusBorderless
         private const int SeamMarginRadius = 2;
 
         private delegate List<Vector2> BuildPolygonFn(PlanetTile tile, int mapSize);
+        private delegate SeamlessPolygonGeometry.SeamBandInfo BuildBandFn(PlanetTile tile, int mapSize);
 
         private static BuildPolygonFn buildPolygon;
+        private static BuildBandFn buildBand;
         private static string reflectionError;
+        private static bool reflectionResolved;
 
         private static readonly Dictionary<(PlanetTile tile, int mapSize), VertexSet> cache =
             new Dictionary<(PlanetTile, int), VertexSet>();
-        /// <summary>每 (tile, mapSize) 的接缝带外缘余量格（Band 外 Cheb ≤ SeamMarginRadius 的图界内格）；每档按需构建一次。</summary>
+        /// <summary>每 (tile, mapSize) 的 rawMargin：Band 外 Cheb ≤ SeamMarginRadius 的图界内格（运行时按实际地形判）。</summary>
         private static readonly Dictionary<(PlanetTile tile, int mapSize), HashSet<IntVec3>> seamMarginCache =
             new Dictionary<(PlanetTile, int), HashSet<IntVec3>>();
+        /// <summary>每 (tile, mapSize) 的 generationKeepMargin：过滤后仅保留真实 gap 的 389 生成期 Margin；按地图签名缓存。</summary>
+        private static readonly Dictionary<(PlanetTile tile, int mapSize), GenerationMarginEntry> seamGenerationMarginCache =
+            new Dictionary<(PlanetTile, int), GenerationMarginEntry>();
+        private sealed class GenerationMarginEntry
+        {
+            public HashSet<IntVec3> Cells;
+            public long MapsSignature;
+        }
         private static Game cacheGame;
 
         private static readonly List<PlanetTile> neighborScratch = new List<PlanetTile>();
@@ -200,7 +211,8 @@ namespace RimExodusBorderless
 
         private static void EnsureReflection()
         {
-            if (buildPolygon != null || reflectionError != null) return;
+            if (reflectionResolved) return;
+            reflectionResolved = true;
             try
             {
                 var method = AccessTools.Method(typeof(SeamlessPolygonGeometry), "BuildPolygonVertices",
@@ -215,7 +227,33 @@ namespace RimExodusBorderless
             catch (Exception ex)
             {
                 reflectionError = "BuildPolygonVertices delegate failed: " + ex.Message;
+                return;
             }
+            try
+            {
+                var bandMethod = AccessTools.Method(typeof(SeamlessPolygonGeometry), "BuildSeamBand",
+                    new[] { typeof(PlanetTile), typeof(int) });
+                if (bandMethod != null)
+                    buildBand = (BuildBandFn)Delegate.CreateDelegate(typeof(BuildBandFn), bandMethod);
+            }
+            catch
+            {
+                buildBand = null;
+            }
+        }
+
+        /// <summary>层感知的接缝带几何（内部 PlanetTile 重载；反射失败时回退 public int 重载）。</summary>
+        internal static SeamlessPolygonGeometry.SeamBandInfo GetSeamBand(PlanetTile tile, int mapSize)
+        {
+            if (!tile.Valid || mapSize <= 0) return null;
+            EnsureReflection();
+            if (buildBand != null)
+            {
+                try { return buildBand(tile, mapSize); }
+                catch { }
+            }
+            try { return SeamlessPolygonGeometry.BuildSeamBand(tile.tileId, mapSize); }
+            catch { return null; }
         }
 
         // ------------------------------------------------------------------
@@ -260,14 +298,123 @@ namespace RimExodusBorderless
         private static bool IsSeamMarginNonVoid(SeamlessPolygonGeometry.SeamBandInfo band, PlanetTile worldTile,
             int mapSize, IntVec3 cell)
         {
-            var margin = GetSeamMargin(band, worldTile, mapSize);
-            if (margin.Count == 0 || !margin.Contains(cell)) return false;
+            var raw = GetSeamMargin(band, worldTile, mapSize);
+            if (raw.Count == 0 || !raw.Contains(cell)) return false;
 
             var map = FindMapFor(worldTile, mapSize);
             if (map == null || map.Disposed) return false;
-            if (IsGeneratingMap(map)) return true;
+            if (IsGeneratingMap(map))
+            {
+                // 生成期 389 只用过滤后的 generationKeepMargin：只填真实 gap，不保留邻图覆盖区/外圈 apron。
+                var gen = GetGenerationMargin(band, worldTile, mapSize);
+                return gen.Count > 0 && gen.Contains(cell);
+            }
+            // 运行时：新档已保留的格/旧档实际非 void 的 margin 格均返回非 void；旧档仍为 void 则交回原版判定。
             return !IsVoidTerrain(map, cell);
         }
+
+        /// <summary>
+        /// generationKeepMargin（bug234）：从 rawMargin 过滤，仅保留真实 gap 候选：
+        /// - 不属于本图 polygon/Band；
+        /// - 最近边（FindClosestEdgeIndex）对应的世界邻居 Map 已存在；
+        /// - 不在任何已存在世界相邻图的 polygon 或 Band 内（稳定原点差换算邻图本地坐标）；
+        /// - 距某个已存在邻图 Band ≤ 2（即位于该邻图 rawMargin 内，两者 Margin 环交叠的真实缝隙）。
+        /// 每 (tile,mapSize) 构建一次并带地图签名缓存；换档清空。
+        /// </summary>
+        private static HashSet<IntVec3> GetGenerationMargin(SeamlessPolygonGeometry.SeamBandInfo band,
+            PlanetTile worldTile, int mapSize)
+        {
+            ResetCachesIfGameChanged();
+            var key = (worldTile, mapSize);
+            var signature = ComputeMapsSignature();
+            if (seamGenerationMarginCache.TryGetValue(key, out var cached)
+                && cached != null && cached.MapsSignature == signature)
+                return cached.Cells;
+
+            var cells = BuildGenerationMargin(GetSeamMargin(band, worldTile, mapSize), worldTile, mapSize);
+            seamGenerationMarginCache[key] = new GenerationMarginEntry { Cells = cells, MapsSignature = signature };
+            return cells;
+        }
+
+        private static HashSet<IntVec3> BuildGenerationMargin(HashSet<IntVec3> raw, PlanetTile worldTile, int mapSize)
+        {
+            var result = new HashSet<IntVec3>();
+            if (raw == null || raw.Count == 0) return result;
+            var selfMap = FindMapFor(worldTile, mapSize);
+            if (selfMap == null || selfMap.Disposed) return result;
+            if (!TryPolygon(worldTile, mapSize, out var selfPoly)) return result;
+
+            neighborScratch.Clear();
+            try { Find.WorldGrid.GetTileNeighbors(worldTile, neighborScratch); }
+            catch { return result; }
+            var n = selfPoly.Count;
+            if (n < 3 || neighborScratch.Count != n) return result;
+
+            var existing = new bool[n];
+            var offsets = new IntVec3[n];
+            var neighborMaps = new Map[n];
+            var polygons = new List<Vector2>[n];
+            var bands = new SeamlessPolygonGeometry.SeamBandInfo[n];
+            var neighborRaw = new HashSet<IntVec3>[n];
+            for (var e = 0; e < n; e++)
+            {
+                var nbTile = neighborScratch[e];
+                if (!nbTile.Valid || nbTile == worldTile) continue;
+                var nbMap = FindMapFor(nbTile, mapSize);
+                if (!IsValidNeighborMap(selfMap, nbMap)) continue;
+                existing[e] = true;
+                neighborMaps[e] = nbMap;
+                offsets[e] = SeamlessViewProjection.StableNeighborOffset(nbMap, selfMap);
+                if (TryPolygon(nbTile, mapSize, out var nbPoly)) polygons[e] = nbPoly;
+                var nbBand = GetSeamBand(nbTile, mapSize);
+                bands[e] = nbBand;
+                if (nbBand != null && nbBand.Band != null)
+                    neighborRaw[e] = GetSeamMargin(nbBand, nbTile, mapSize);
+            }
+
+            foreach (var cell in raw)
+            {
+                var px = cell.x + 0.5f;
+                var pz = cell.z + 0.5f;
+                if (SeamlessPolygonGeometry.ContainsPointAt(selfPoly, px, pz)) continue;
+                var closestEdge = SeamlessPolygonGeometry.FindClosestEdgeIndex(selfPoly, px, pz);
+                if (closestEdge < 0 || closestEdge >= n || !existing[closestEdge]) continue;
+
+                var covered = false;
+                var nearExistingBand = false;
+                for (var e = 0; e < n; e++)
+                {
+                    if (!existing[e]) continue;
+                    var local = cell - offsets[e];
+                    // 邻图实际非 void（含其 polygon/Band/已保留的真实 gap）即已覆盖，避免两图重复保留出 overlay。
+                    if (!IsVoidTerrain(neighborMaps[e], local))
+                    {
+                        covered = true;
+                        break;
+                    }
+                    if (polygons[e] != null && SeamlessPolygonGeometry.ContainsPointAt(
+                            polygons[e], local.x + 0.5f, local.z + 0.5f))
+                    {
+                        covered = true;
+                        break;
+                    }
+                    if (bands[e]?.Band != null && bands[e].Band.Contains(local))
+                    {
+                        covered = true;
+                        break;
+                    }
+                    if (!nearExistingBand && neighborRaw[e] != null && neighborRaw[e].Contains(local))
+                        nearExistingBand = true;
+                }
+                if (covered || !nearExistingBand) continue;
+                result.Add(cell);
+            }
+            return result;
+        }
+
+        internal static HashSet<IntVec3> GetRawSeamMargin(SeamlessPolygonGeometry.SeamBandInfo band,
+            PlanetTile worldTile, int mapSize)
+            => GetSeamMargin(band, worldTile, mapSize);
 
         private static HashSet<IntVec3> GetSeamMargin(SeamlessPolygonGeometry.SeamBandInfo band,
             PlanetTile worldTile, int mapSize)
@@ -419,6 +566,25 @@ namespace RimExodusBorderless
 
             var generatingSelf = IsGeneratingSelf(tile, mapSize);
 
+            // B1（bug234 fix2）：顶点缝候选额外排除“任一已存在邻图 Band 内”的格。
+            // 之前 Owned/Foreign/Kept 只排除邻图 polygon；邻图 Band 已是非 void，再保留会造成顶点处双图重叠。
+            var existingBandSets = new HashSet<IntVec3>[neighborScratch.Count];
+            var existingBandOffsets = new IntVec3[neighborScratch.Count];
+            var selfMapForBand = FindMapFor(tile, mapSize);
+            for (var i = 0; i < neighborScratch.Count; i++)
+            {
+                var nbTile = neighborScratch[i];
+                if (!nbTile.Valid || nbTile == tile) continue;
+                var nbMap = FindMapFor(nbTile, mapSize);
+                if (nbMap == null || nbMap.Disposed || nbMap.IsPocketMap) continue;
+                if (selfMapForBand != null && !IsValidNeighborMap(selfMapForBand, nbMap)) continue;
+                if (!TryComputeOffset(tile, mapSize, nbTile, mapSize, out var nbOff)) continue;
+                var nbBand = GetSeamBand(nbTile, mapSize);
+                if (nbBand?.Band == null || nbBand.Band.Count == 0) continue;
+                existingBandSets[i] = nbBand.Band;
+                existingBandOffsets[i] = nbOff;
+            }
+
             for (var j = 0; j < n; j++)
             {
                 var nbA = neighborScratch[(j - 1 + n) % n];
@@ -462,6 +628,7 @@ namespace RimExodusBorderless
                         if (SeamlessPolygonGeometry.ContainsPointAt(verts, px, pz)) continue;
                         if (SeamlessPolygonGeometry.ContainsPointAt(polyA, px - offA.x, pz - offA.z)) continue;
                         if (SeamlessPolygonGeometry.ContainsPointAt(polyB, px - offB.x, pz - offB.z)) continue;
+                        if (InExistingNeighborBand(existingBandSets, existingBandOffsets, x, z)) continue;
 
                         set.VertexGaps++;
                         var cell = new IntVec3(x, 0, z);
@@ -489,6 +656,7 @@ namespace RimExodusBorderless
                             if (SeamlessPolygonGeometry.ContainsPointAt(verts, px, pz)) continue;
                             if (hasMapA && SeamlessPolygonGeometry.ContainsPointAt(polyA, px - offA.x, pz - offA.z)) continue;
                             if (hasMapB && SeamlessPolygonGeometry.ContainsPointAt(polyB, px - offB.x, pz - offB.z)) continue;
+                            if (InExistingNeighborBand(existingBandSets, existingBandOffsets, x, z)) continue;
                             set.Kept.Add(new IntVec3(x, 0, z));
                         }
                     }
@@ -498,12 +666,28 @@ namespace RimExodusBorderless
             return set;
         }
 
+        private static bool InExistingNeighborBand(HashSet<IntVec3>[] bandSets, IntVec3[] offsets,
+            int x, int z)
+        {
+            if (bandSets == null || offsets == null) return false;
+            for (var i = 0; i < bandSets.Length; i++)
+            {
+                var band = bandSets[i];
+                if (band == null) continue;
+                var off = offsets[i];
+                if (band.Contains(new IntVec3(x - off.x, 0, z - off.z))) return true;
+            }
+            return false;
+        }
+
         /// <summary>当前 tile 的地图是否正处在生成流程（同步/增量 389 铺 void 期间）。</summary>
         private static bool IsGeneratingSelf(PlanetTile tile, int mapSize)
         {
             var map = FindMapFor(tile, mapSize);
             return map != null && IsGeneratingMap(map);
         }
+
+        internal static bool IsGeneratingMapNow(Map map) => IsGeneratingMap(map);
 
         private static bool IsGeneratingMap(Map map)
         {
@@ -646,6 +830,7 @@ namespace RimExodusBorderless
             cache.Clear();
             mapByTile.Clear();
             seamMarginCache.Clear();
+            seamGenerationMarginCache.Clear();
         }
 
         private static bool IsUsableMap(Map map, PlanetTile tile, int mapSize)
@@ -658,11 +843,19 @@ namespace RimExodusBorderless
             return mapTile == tile;
         }
 
+        internal static bool IsValidNeighborMap(Map selfMap, Map neighborMap)
+        {
+            if (selfMap == null || selfMap.Disposed || neighborMap == null || neighborMap.Disposed) return false;
+            if (neighborMap.IsPocketMap || selfMap.IsPocketMap) return false;
+            if (!selfMap.Tile.Valid || !neighborMap.Tile.Valid) return false;
+            return neighborMap.Tile.Layer == selfMap.Tile.Layer;
+        }
+
         /// <summary>
         /// 按 tile 找活地图（缓存；地图实例失效/换档时重查）。确定性：同 tile/size 多张时选 uniqueID 最小者，
         /// 与 Find.Maps 顺序无关（临时快照图 uniqueID 更新，不会压过真实地图）。
         /// </summary>
-        private static Map FindMapFor(PlanetTile tile, int mapSize)
+        internal static Map FindMapFor(PlanetTile tile, int mapSize)
         {
             ResetCachesIfGameChanged();
             if (!tile.Valid || mapSize <= 0) return null;
@@ -688,6 +881,8 @@ namespace RimExodusBorderless
             if (best != null) mapByTile[key] = best;
             return best;
         }
+
+        internal static bool IsVoidTerrainCell(Map map, IntVec3 cell) => IsVoidTerrain(map, cell);
 
         private static bool IsVoidTerrain(Map map, IntVec3 cell)
         {

@@ -66,6 +66,26 @@ namespace RimExodusBorderless
 
         [ThreadStatic] private static bool mirroring;
 
+        /// <summary>该图是否已完成 FinalizeInit（镜像/旧档 Margin 修复只认已 finalize 的邻图）。</summary>
+        internal static bool IsFinalized(Map map)
+        {
+            ResetIfGameChanged();
+            return map != null && !map.Disposed && finalizedMaps.Contains(map.uniqueID);
+        }
+
+        /// <summary>
+        /// 在屏蔽 SeamLiveMirror 级联的范围内执行写操作（旧档 Margin 修复：SetRoof/Destroy/GenSpawn 等不再镜像回邻图）。
+        /// 支持嵌套：恢复进入前的 mirroring 状态。
+        /// </summary>
+        internal static void RunWithoutMirroring(Action action)
+        {
+            if (action == null) return;
+            var previous = mirroring;
+            mirroring = true;
+            try { action(); }
+            finally { mirroring = previous; }
+        }
+
         private static bool? allowGenWrites;
         private static bool AllowGenerationWrites
         {
