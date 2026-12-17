@@ -44,6 +44,8 @@ namespace RimExodusBorderless
 
         private static readonly List<SeamlessTileGraph.NeighborInfo> neighbors =
             new List<SeamlessTileGraph.NeighborInfo>();
+        /// <summary>与 neighbors 同索引的稳定偏移（neighborLocal + offset = hostLocal），每段只解析一次。</summary>
+        private static readonly List<IntVec3> neighborOffsets = new List<IntVec3>();
 
         private static TerrainDef voidDef;
         private static TerrainDef landFallback;
@@ -104,8 +106,22 @@ namespace RimExodusBorderless
                 var indices = map.cellIndices;
                 BuildNearestTerrain(map, section);
                 neighbors.Clear();
+                neighborOffsets.Clear();
                 SeamlessTileGraph.PopulateNeighbors(map, neighbors);
                 if (neighbors.Count == 0) return; // 口袋图 / 未接入无缝层：原版行为
+                // 统一到 RE 稳定原点契约（bug232）：每个邻图每段只解析一次偏移，避免每格调用 TryProject；
+                // 与 link.offset / TryProject / TryGetStableOrigin 差一致。
+                for (var i = 0; i < neighbors.Count; i++)
+                {
+                    var n = neighbors[i];
+                    var offset = n.offset;
+                    if (n.map != null && !n.map.Disposed)
+                    {
+                        try { offset = SeamlessViewProjection.StableNeighborOffset(n.map, map); }
+                        catch { offset = n.offset; }
+                    }
+                    neighborOffsets.Add(offset);
+                }
 
                 foreach (var cell in section.CellRect)
                 {
@@ -318,7 +334,8 @@ namespace RimExodusBorderless
                 if (SeamlessDormancyManager.IsDormant(map)) continue;
                 if (IncrementalMapGenerator.IsGenerating(map)) continue;
 
-                var local = new IntVec3(cell.x - neighbor.offset.x, 0, cell.z - neighbor.offset.z);
+                var offset = neighborOffsets[i];
+                var local = new IntVec3(cell.x - offset.x, 0, cell.z - offset.z);
                 if (!local.InBounds(map)) continue;
                 TerrainDef def;
                 try { def = map.terrainGrid.TerrainAt(local); }
@@ -341,7 +358,8 @@ namespace RimExodusBorderless
                 var neighbor = neighbors[i];
                 var neighborMap = neighbor.map;
                 if (neighborMap == null || neighborMap.Disposed) continue;
-                var local = new IntVec3(cell.x - neighbor.offset.x, 0, cell.z - neighbor.offset.z);
+                var offset = neighborOffsets[i];
+                var local = new IntVec3(cell.x - offset.x, 0, cell.z - offset.z);
                 if (!local.InBounds(neighborMap)) continue;
                 var def = neighborMap.terrainGrid.TerrainAt(local);
                 if (def == null || def.dontRender || def == voidDef) continue;

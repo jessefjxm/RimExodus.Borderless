@@ -66,13 +66,8 @@ namespace RimExodusBorderless
                 if (settings == null || !settings.deterministicWorldGen) return true;
                 if (!BorderlessSettings.MasterEnabled) return true;
                 if (map == null || map.Disposed) return true;
-                if (!(map.Parent is MapParent_SeamlessTile parent))
-                {
-                    // 家园/普通地块图也是无缝世界的一份子（tileOrigin 视为 0）。
-                    // 口袋图（载具内部/远行队临时图等）不参与，避免误伤。
-                    if (map.IsPocketMap) return true;
-                    parent = null;
-                }
+                // 口袋图（载具内部/远行队临时图等）不参与，避免误伤。
+                if (map.IsPocketMap) return true;
                 if (map.generatorDef != null && map.generatorDef.isUnderground) return true;
 
                 var tileInfo = map.TileInfo;
@@ -80,7 +75,8 @@ namespace RimExodusBorderless
                     && tileInfo.Mutators != null && tileInfo.Mutators.Any(m => m != null && m.preventNaturalElevation))
                     return true;
 
-                var origin = parent != null ? parent.tileOrigin : UnityEngine.Vector2.zero;
+                // 稳定原点 O(map)（bug232）：地块 parent / 原生 parent 图组件统一走 public API，原生图不再误用 0。
+                if (!SeamlessViewProjection.TryGetStableOrigin(map, out var origin)) origin = UnityEngine.Vector2.zero;
                 var seed = WorldSeed();
 
                 var elevation = BuildElevationModule(seed);

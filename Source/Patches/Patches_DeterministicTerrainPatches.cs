@@ -65,9 +65,7 @@ namespace RimExodusBorderless
                 noiseField = noiseField ?? AccessTools.Field(typeof(TerrainPatchMaker), "noise");
                 if (noiseField == null) return;
 
-                var origin = map.Parent is MapParent_SeamlessTile tileParent
-                    ? tileParent.tileOrigin
-                    : Vector2.zero;
+                if (!SeamlessViewProjection.TryGetStableOrigin(map, out var origin)) origin = Vector2.zero;
                 var seed = DeterministicWorldGen.WorldSeed() ^ (thresholds[0].terrain.shortHash * 31);
 
                 ModuleBase perlin = new Perlin(
@@ -101,9 +99,7 @@ namespace RimExodusBorderless
                 var list = RockNoises.rockNoises;
                 if (list == null) return;
 
-                var origin = map.Parent is MapParent_SeamlessTile tileParent
-                    ? tileParent.tileOrigin
-                    : Vector2.zero;
+                if (!SeamlessViewProjection.TryGetStableOrigin(map, out var origin)) origin = Vector2.zero;
                 var seed = DeterministicWorldGen.WorldSeed();
 
                 // 候选岩石集合统一成**生成源地图**（当前图）的天然岩石：相邻 tile 的

@@ -164,6 +164,11 @@ namespace RimExodusBorderless
             }
         }
 
+        private static Vector2 StableOriginOf(Map map)
+        {
+            return SeamlessViewProjection.TryGetStableOrigin(map, out var origin) ? origin : Vector2.zero;
+        }
+
         /// <summary>镜像 upstream CoastalEdgeFill.Apply(Map, PlanetTile)，差异只有种子与采样坐标。</summary>
         private static bool ApplyGlobal(Map map, PlanetTile worldTile)
         {
@@ -200,8 +205,7 @@ namespace RimExodusBorderless
             {
                 // 内陆地块：仍然记一行，用来区分「没接管」和「接管了但没有海洋边」。
                 DumpSummary(worldTile, map, 0, deepThreshold, shallowThreshold, sandThreshold, 0, 0, 0,
-                    map.Parent is MapParent_SeamlessTile inlandParent ? inlandParent.tileOrigin : Vector2.zero,
-                    0, 0, "inland");
+                    StableOriginOf(map), 0, 0, "inland");
                 return false;
             }
 
@@ -215,8 +219,8 @@ namespace RimExodusBorderless
             var dispX = new Perlin(dispFreq, 2.0, 0.5, 4, seedA, QualityMode.Medium);
             var dispZ = new Perlin(dispFreq, 2.0, 0.5, 4, seedB, QualityMode.Medium);
 
-            // 差异 ②：采样坐标全球化。tileOrigin 是 RE 的每图全局原点（家园 (0,0)，邻图沿邻居链累加）。
-            var origin = map.Parent is MapParent_SeamlessTile parent ? parent.tileOrigin : Vector2.zero;
+            // 差异 ②：采样坐标全球化。稳定原点 O(map)（bug232：地块图在 parent、原生 parent 图在组件；统一 API）。
+            var origin = StableOriginOf(map);
 
             var terrainGrid = map.terrainGrid;
             var size = map.Size;

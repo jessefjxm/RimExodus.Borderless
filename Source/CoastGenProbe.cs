@@ -857,8 +857,8 @@ namespace RimExodusBorderless
         {
             try
             {
-                if (map?.Parent is MapParent_SeamlessTile seamless)
-                    return "(" + F1(seamless.tileOrigin.x) + "," + F1(seamless.tileOrigin.y) + ")";
+                if (SeamlessViewProjection.TryGetStableOrigin(map, out var origin))
+                    return "(" + F1(origin.x) + "," + F1(origin.y) + ")";
             }
             catch
             {

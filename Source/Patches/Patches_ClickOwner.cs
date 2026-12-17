@@ -71,7 +71,7 @@ namespace RimExodusBorderless
             {
                 var n = neighbors[i];
                 if (n.map == null || n.map.Disposed) continue;
-                var local = cell - n.offset;
+                if (!SeamlessViewProjection.TryProject(currentMap, cell, n.map, out var local)) continue;
                 if (!local.InBounds(n.map)) continue;
                 if (!n.map.Tile.Valid) continue;
                 try
@@ -105,7 +105,7 @@ namespace RimExodusBorderless
             {
                 var n = neighbors[i];
                 if (n.map == null || n.map.Disposed) continue;
-                var local = cell - n.offset;
+                if (!SeamlessViewProjection.TryProject(currentMap, cell, n.map, out var local)) continue;
                 if (!local.InBounds(n.map)) continue;
                 if (!HasSpawnedThing(n.map, local)) continue;
                 map = n.map;
@@ -118,7 +118,7 @@ namespace RimExodusBorderless
             {
                 var n = neighbors[i];
                 if (n.map == null || n.map.Disposed) continue;
-                var local = cell - n.offset;
+                if (!SeamlessViewProjection.TryProject(currentMap, cell, n.map, out var local)) continue;
                 if (!local.InBounds(n.map)) continue;
                 if (!n.map.Tile.Valid) continue;
                 try
@@ -164,7 +164,7 @@ namespace RimExodusBorderless
             {
                 var n = neighbors[i];
                 if (n.map == null || n.map.Disposed) continue;
-                var local = cell - n.offset;
+                if (!SeamlessViewProjection.TryProject(currentMap, cell, n.map, out var local)) continue;
                 if (!local.InBounds(n.map)) continue;
                 if (!n.map.Tile.Valid) continue;
                 try
@@ -191,7 +191,7 @@ namespace RimExodusBorderless
             {
                 var n = neighbors[i];
                 if (n.map == null || n.map.Disposed) continue;
-                var local = cell - n.offset;
+                if (!SeamlessViewProjection.TryProject(currentMap, cell, n.map, out var local)) continue;
                 if (!local.InBounds(n.map)) continue;
                 if (!n.map.Tile.Valid) continue;
                 try
