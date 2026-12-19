@@ -1,21 +1,43 @@
 [b]RimExodus Borderless — Endless World[/b]
 
-An add-on pack for RimExodus (Seamless World). It does not modify the base mod; it only uses its public API plus Harmony patches.
+RimExodus (Seamless World) lets pawns cross the edge of a map. Borderless makes the camera, the picture and the world keep up: no unwritten black void in view, a camera that pans on and on, and terrain, buildings, weather and sky joined across every seam. It changes no files in RimExodus, RimExodus Framework or vanilla — only public APIs and Harmony patches.
+
+[img]https://images.steamusercontent.com/ugc/9230112034452460858/791AE495EE26BD60F367D7FC7A4E96AD7567CB3F/[/img]
 
 [b]WHAT IT DOES[/b]
-• Maps around your colony are pre-generated 0-5 rings out, one ring at a time, so the camera always has map around it. Faction bases, quest sites, camps and already-loaded neighbours are skipped.
-• The camera pans continuously across borders inside the union of your effective maps; focus follows by three rules and the mod never forces a zoom change.
-• Seam visuals: the void ring along a seam is temporarily backfilled with the neighbour's terrain while the terrain layer is baked; the 1-2 cells at three-map vertices get a single owner; lighting layers stay on the upstream vanilla path; the shared sky tint blends neighbouring maps' own sky colours by camera position (24-cell band) with a ~0.25s focus-switch ease (legacy / master off / special maps fall back to the focused map's sky).
-• Seam content: terrain, roofs, rock, buildings and filth are mirrored to the other side; haulable items exist only once; shadow entities cannot be duplicated.
-• Safety: pawns are not kicked into a caravan at the border; cross-map melee fallbacks, special trees and "discovered area" letter spam are fixed; unmanned map groups are hidden; old saves load.
-• Weather / snow / ice: the ticks that change what the ground looks like keep running at full speed on throttled neighbour maps, so neighbour maps snow over, freeze and thaw in sync with the current map. Costs a small amount of performance; each part can be turned off in the settings.
+• An endless view: wherever the camera goes, there is map. Around every effective map (your home, or a map with your pawns) 0–5 rings of blank tiles are generated in the background, one ring at a time, default 1 ring. Only blank tiles are filled: faction bases, quest sites, camps and loaded neighbours are skipped; sealed outposts that keep their record are restored. Current-map neighbours are throttled, not put to sleep, and thawed early as pawns near a seam. Camera range is the union of effective map boxes, so the centre can travel across map after map with continuous terrain and no black void. Higher rings pre-generate more maps and cost more time and memory.
+[img]https://images.steamusercontent.com/ugc/9230112034452460858/791AE495EE26BD60F367D7FC7A4E96AD7567CB3F/[/img]
+[img]https://images.steamusercontent.com/ugc/18180631722647795056/BA54B9C479601FFF05B09F5CFC7E35D5FD2EDBA0/[/img]
+• A smooth crossing: the camera really travels, not a loading screen. Entering another effective map moves focus with the world position unchanged, so the picture does not jump; neighbours are already loaded and zoom is never forced. A focus switch from the top bar or world map leaves the camera alone while the view is covered; otherwise it moves to the new map's remembered spot. Clicking an empty Charted Area holds focus there until the camera centre leaves it; ordinary empty maps trigger no generation. An alert or other external jump to a pawnless map outside the effective range wakes the ring around that map and lets the camera move inside its own box. A pawnless map kept at full speed by active threats temporarily fills its missing blank neighbour rings, without becoming a licence to expand further.
+[img]https://images.steamusercontent.com/ugc/13079774548272718725/35A7479EABA5F3EB8F04F64573907F369518D645/[/img]
+• Seams that look continuous: the ring of void cells along a seam is temporarily backfilled with the neighbour's terrain while the terrain layer is baked, then restored at once; nothing is written to the save and pathfinding is untouched. Where the neighbour is water, no dark band or bright line shows through. The 1–2 cells where three maps meet get a single owner, so no little triangular hole is left.
+[img]https://images.steamusercontent.com/ugc/16221094519764050876/F7864257EC41F83A162B2BEBE4410AB1CA13832F/[/img]
+[img]https://images.steamusercontent.com/ugc/15464775317799733982/3388873D6291951C195567C1B459197C7216016F/[/img]
+• Seams you can play across: terrain, roofs, rock, buildings and filth (thickness included) are mirrored by world offset onto the neighbouring Charted Area. Lay flooring, build a roof, blast rock or clean filth on one side and the covering cells change too. Haulable items exist only once, in the map that owns them; the other side sees them through neighbour rendering and clicks route there, so one item never becomes two. Shadow entities at a seam are read-only: visible and selectable, but never auto-hauled.
+[img]https://images.steamusercontent.com/ugc/14064305105134493060/D06BE9038C51D06AF775598440252FAA4CE1D3AB/[/img]
+[img]https://images.steamusercontent.com/ugc/13677183565115635411/A3F81451715F24D7E99C42E1D87AA3ED8F02E73B/[/img]
+• Shared sky and lighting: one shared sky colour blends between neighbouring maps by camera position over a 24-cell band and eases over ~0.25 s on a focus switch, so crossing a biome or day/night line does not flip the sky. Each map's lighting layer still runs the upstream vanilla path; this mod swaps no materials and adds no extra tint, so interior lights keep their normal brightness.
+[img]https://images.steamusercontent.com/ugc/11725354494857946763/1295A7A987FE7556662FEB0D03CD43E259908713/[/img]
+• Weather in step: RimExodus throttles far neighbour maps, which also slows snowfall, thaw and freezing. Borderless puts only the ground-changing ticks back at full speed: wind, temperature, weather progression, snowfall and thaw, and river, lake and sea freezing. Neighbour maps then snow over, freeze and thaw together with the current map, instead of only the current map changing season. Other systems keep their throttled pace; fully frozen or dormant maps are left alone. It costs a little extra simulation; weather and water switch off separately.
+[img]https://images.steamusercontent.com/ugc/15997124079616917618/4171F1B224BA359AEC6BA0A431D57168A73252C9/[/img]
+• Safety and compatibility: walking to the map edge stops a pawn instead of sending them into a caravan; the far map is queued if needed, and you can walk on when ready. Cross-map melee fallbacks, special-tree generation and similar seam errors are blocked; technical fog reveals during generation no longer spam “discovered area” letters; the colonist bar hides empty map groups, including the empty map you are viewing. When a non-home current map loses its last friendly pawn, focus returns once to the nearest effective map. Old saves load, with legacy components safely caught; already-baked seam terrain is not recomputed, and runtime mirroring and seam backfill still apply.
+
+[b]PROMO VIDEO / DEMO[/b]
+Camera crossing seams and focus following in motion:
+[img]https://images.steamusercontent.com/ugc/12936883541298646637/C4B47A1A959965697326B66A436DE6AC80CDD403/[/img]
+Motion preview: the GIF above is a real, uncut cross-map camera take. The full 102-second 1080p promo is delivered as an MP4 with this update.
 
 [b]SETTINGS[/b]
-One master switch plus per-feature toggles: continuous camera, hold pawns at seams, block cross-map melee fallback, skip special trees, focus-switch camera, keep the visible ring awake, hide unmanned map groups, hide the empty map you are viewing, seam void backfill, full-speed weather, full-speed water freezing, auto-load rings (0-5), neighbour section budget. Two visual experiments and two whole-map generation debug toggles are off by default.
+One master switch, “Enable the Endless world”, gates everything. All switches default on except those marked off; turning it off lets every patch run vanilla and remembers your choices.
+• Camera and loading: continuous camera, focus-switch camera, keep visible neighbours awake, auto-load rings (0–5, default 1), rebuild meshes across frames, sections per frame (2/4/6/8/12, default 6).
+• Seams and content: hold pawns at seams, seam void backfill, block cross-map melee fallback, skip special trees on Charted Areas, hide empty map groups, also hide the empty map you are viewing.
+• Weather and simulation: full-speed weather / temperature / wind, full-speed water freezing.
+• Off by default: two visual experiments (drop void shadow quads, drop lighting quads over void) and two generation debug switches (deterministic terrain, deterministic coast line by world coordinates).
+Vertex ownership, runtime mirroring, one-copy items, read-only shadows and letter-spam guards are always on, with no settings switch.
 
 [b]REQUIRES[/b]
-Harmony, RimExodus Framework and RimExodus — Seamless World (see dependencies).
-RimExodus must run with the REF map backend (frameworkBackendEnabled=true) and high-compatibility native neighbour rendering (nativeNeighborRendering=true). The legacy backend is fallback only; seam/rendering issues on legacy are out of scope (not guaranteed, not fixed).
+Harmony, RimExodus Framework and RimExodus — Seamless World (see the dependency list; supports RimWorld 1.6 / 1.7).
+RimExodus must run with the REF map backend (frameworkBackendEnabled=true) and high-compatibility native neighbour rendering (nativeNeighborRendering=true); only this path is supported. The legacy backend is fallback only; seam and rendering issues on legacy are out of scope (not guaranteed, not fixed), and its sky falls back to the focused map.
 
 [b]SOURCE[/b]
 https://github.com/jessefjxm/RimExodus.Borderless

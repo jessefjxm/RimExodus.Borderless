@@ -4,11 +4,11 @@
     "packageId": "RimExodus.Borderless",
     "name_en": "RimExodus Borderless — 无边世界",
     "name_zh": "RimExodus Borderless — 无边世界",
-    "preview": "D:\\工作综合区\\rimworld-mod-lab\\src\\RimExodusBorderless\\About\\preview.png",
+    "preview": "D:\\工作综合区\\rimworld-mod-lab\\src\\RimExodusBorderless\\workshop\\preview.jpg",
     "description_en": "D:\\工作综合区\\rimworld-mod-lab\\src\\RimExodusBorderless\\workshop\\description-en.txt",
     "description_zh": "D:\\工作综合区\\rimworld-mod-lab\\src\\RimExodusBorderless\\workshop\\description-zh.txt",
-    "note_en": "Content update: neighbour-ring rendering around empty / non-effective focused maps and threat-keepalive ring loading; camera-weighted shared sky tint between neighbouring maps with ~0.25s focus-switch ease (replaces the old native sky/lighting takeover, fixing dark interiors at night); 'Charted Area' naming and localization sync.",
-    "note_zh": "内容更新：空图 / 非有效聚焦图的邻圈渲染与威胁保活图铺环修复；native 天空 tint 改为按相机位置在相邻地图间 24 格权重混合并带切焦缓动（替代旧的三件套，修复夜间室内发黑）；已探明地区名称与本地化同步。",
+    "note_en": "This is a description, gallery and About-metadata update only; the mod assemblies and in-game code are unchanged (no new code or mod content, and the Workshop build remains the current release).\n\n• Both descriptions have been rewritten and reorganised into An endless view / A smooth crossing / Seams that look continuous / Seams you can play across / Shared sky and lighting / Weather in step / Safety and compatibility, with inline images through the features; settings are grouped, and requirements and support scope are brought up to date.\n• Gallery update: new 4K stitched biome panoramas (grassland, temperate forest, conifer forest, tundra, ice sheet, desert, tropical rainforest, glowforest), the mixed coast panorama and river view, plus a cross-map motion preview: how much world opens up once the neighbour rings are loaded, how the camera crosses seams without a cut, and how focus follows.\n• The description now matches the current Workshop build: Charted Area naming; neighbour-ring rendering for empty / non-effective focused maps and threat-keepalive ring loading; shared sky tint blended between neighbouring maps by camera position over a 24-cell band, with a ~0.25 s focus-switch ease (lighting remains on the upstream vanilla path); full-speed weather / snow / ice ticks; seam visuals and mirrored terrain / roofs / rock / buildings / filth, one-copy items, read-only shadows, safety guards and old-save support.\n• No new mod code or assemblies are included in this update (only descriptions, gallery and About/preview metadata changed); the in-game content described here was already part of the previously published Workshop build.",
+    "note_zh": "本次是说明、图库与 About 元数据更新，模组程序集与游戏内代码不变（没有新的代码或模组内容；工坊内容仍为当前版本）。\n\n• 中英文说明全面重写：按“无边视野 / 丝滑过图 / 接缝连续 / 天空与光照 / 天气同步 / 防呆与兼容”重新组织，并在功能说明中配图；设置项分组列出，依赖与支持范围同步更新。\n• 图库更新：新增 4K 生物群系全景（草原、温带森林、针叶林、苔原、冰原、沙漠、热带雨林、荧光森林，以及混合海岸与河流）与跨图运镜演示预览，重点展示自动加载邻圈后视野有多广阔、镜头如何不停顿地越过接缝，以及焦点自动跟随。\n• 说明口径与当前工坊内容对齐：已探明地区命名；空图 / 非有效聚焦图的邻圈渲染与威胁保活图铺环；共享天空色按相机位置在相邻地图间以 24 格权重混合，并带约 0.25 秒切焦缓动（光照仍走上游原版路径）；天气 / 雪 / 冰全速 tick；接缝视觉与内容镜像、物品单份、影子只读、防呆与旧档兼容。\n• 本次没有新的模组代码或程序集变更（只更新了说明、图库与 About/预览图）；说明里提到的内容更新已包含在此前发布的工坊版本中。",
     "workshopDeps": [
       "2009463077",
       "3830299150",
@@ -20,6 +20,25 @@
       "Mod",
       "1.7",
       "1.6"
-    ]
+    ],
+    "gallery": [
+      "screenshots/01-coast-mixed.jpg",
+      "screenshots/02-grasslands.jpg",
+      "screenshots/03-temperate-forest.jpg",
+      "screenshots/04-boreal-forest.jpg",
+      "screenshots/05-tundra.jpg",
+      "screenshots/06-ice-sheet.jpg",
+      "screenshots/07-desert.jpg",
+      "screenshots/08-tropical-rainforest.jpg",
+      "screenshots/09-glowforest.jpg",
+      "screenshots/10-river.jpg",
+      "screenshots/11-focus-switch.jpg",
+      "screenshots/12-seam.jpg",
+      "screenshots/13-sky.jpg",
+      "screenshots/14-motion.gif",
+      "screenshots/15-motion-poster.jpg"
+    ],
+    "clear_gallery": 0,
+    "remove_gallery_index": 0
   }
 ]

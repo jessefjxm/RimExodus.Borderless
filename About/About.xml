@@ -3,54 +3,59 @@
   <name>RimExodus Borderless — 无边世界</name>
   <author>Lenovo</author>
   <packageId>RimExodus.Borderless</packageId>
-  <description>【核心：视野里永远不会出现黑色虚空——镜头走到哪里，哪里就有地图，世界看起来真的无边无际。】
-RimExodus 本体让单位可以跨过地图边界，但镜头靠近边界、拉远或切焦点时，画面仍会露出没被画出来的黑色虚空。本包把视野覆盖满：没有黑边、没有黑角、没有整屏闪黑，镜头能一路平移过一张又一张地图。
-（由三层保证：①有效地图周围 0–5 圈空白地块提前生成，逐圈推进 ②镜头活动范围 = 所有有效地图方框的并集，越界即夹回、绝不强制改缩放 ③接缝一圈的虚空格在烘焙时垫上邻图地形，顶点处谁都不画的 1–2 格再补一块地形 quad，消除沿接缝的黑带/亮线。）
+  <description>RimExodus Borderless — 无边世界
 
-RimExodus（Seamless World）的配套扩展包：不改动主 mod 的任何文件，只用它的公开接口 + Harmony 补丁。
+RimExodus（Seamless World）让单位能跨过地图边界。本包让镜头、画面和内容在跨过去时也不露馅：视野里不再出现没画出来的黑色虚空，镜头一路平移，地形、建筑、天气和天空在接缝两边连成同一个世界。你可以在家园边缘一路走到相邻的草原、荒漠、雪原与海岸，不需要组远行队，也不用自己在地图之间点来点去。
 
-【一个总开关】本包所有功能受「开启无边世界」门控。关掉后每一项都不生效，所有补丁在入口处直接放行原版（包括挂原版方法的那些），不想用无边世界的玩家不会被改动任何行为。之前的选择会记住。
+不改动 RimExodus、RimExodus Framework 或原版的任何文件，只用公开接口与 Harmony 补丁。
 
-【五块主要功能】
-· 铺图：每张有效地图（有玩家单位或玩家家园）周围 0–5 圈空白地块在后台逐圈生成；派系基地/任务地点/营地/已加载邻图一律跳过；已封存但保留记录的无缝前哨会重新生成；当前图的直接邻图只降频、不整图休眠；切图前预热 + 邻图网格分帧重建，避免一进新区域卡 1 秒。
-· 镜头：不再被夹在当前地图 250×250 内，可在所有有效地图方框的并集里连续平移；焦点按三条规则跟随（镜头中心进入有效图就切、点击无效图里的实体不自动切走、在空图内移动不切）；任何情况下都不强制缩放；接缝处按渲染顺序取最上层的图响应点击。
-· 接缝视觉：接缝一圈的虚空格在烘焙地形层时临时垫上邻图地形（不写存档、不刷寻路）；三图交点 1–2 格按 tile 指定唯一 owner，避免三角洞；native 下光照层仍是上游各图原版 `SectionLayer_LightingOverlay`（本包不换材质、不建网格、不新增 draw call），只改共享天空 tint：按相机位置在相邻地图多边形上做 24 格权重混合（各图自己当前的天空色），切焦时约 0.25s 时间常数缓动；legacy / 总开关关 / Endless Horizon / pocket / Space / 非根层 / disableSkyLighting 时退回上游聚焦图天空色。
-· 接缝内容：地形/屋顶/岩体/建筑/污物（含厚度）的改动按偏移镜像到对侧；可搬运物品只留一份，另一侧靠邻图渲染 + 点击路由；影子实体只读防复制；生成期的建筑参考只同步自然岩石（避免海里凭空出现一扇门）；void 格上的实体清理。
-· 防呆：走到边境线不再被踢进远行队；拦截跨图近战兜底（修 “10 jobs in one tick”）；跳过无缝图特殊树（修 “Accessing player start spot”）；技术揭雾不触发“发现区域”信件；殖民者栏隐藏无人图；旧档组件空壳。
+为什么看不到虚空？地图先铺好，镜头只走有立足点的地方，接缝再用地形垫底、顶点归属和天空色混合补上最后一圈；画面里没有黑边、黑角或整屏闪黑，这些都由本包自动处理，你不需要知道这些手脚，只需放心把镜头往外推。
 
-【模拟层补速：天气 / 积雪 / 结冰】
-· 让下雪、结冰等影响地面视觉效果的 Tick 不再因为性能优化而减速：RimExodus 为了性能会把远处的邻图降频 tick（相当于慢放），本包把这一部分单独补回全速——降雪 / 融雪、温度、风、水面结冰（河 / 湖 / 海）照常推进，邻居地图也能和当前图同步下雪、结冰、化冰。
-· 代价是少量性能损耗（被降频的邻图每 tick 多跑一部分天气与地面模拟）；可在设置页用「天气 / 温度 / 风 全速 tick」「水面结冰 全速 tick」分别关掉。
+功能
+• 无边视野：镜头走到哪里，哪里就有地图。围绕每张有效地图（你的家园，或图上有你方单位的地图）周围 0–5 圈的空白地块会在后台逐圈生成，默认 1 圈；只补空白地块，派系基地、任务地点、营地、已加载的邻图一律跳过，已封存但保留记录的前哨会重新补回。每圈多等一会儿，换来的是新图生成时旁边总有一张参考邻图，接缝更自然。镜头推到家园边缘时，外面不是黑幕，而是已经生成好的邻图地形，再往外还有下一圈在后台排队。已经画出来的邻图不会说睡就睡：当前图的直接邻图只降频、不休眠，接近接缝时提前解冻对端。镜头活动范围是所有有效地图方框的并集，镜头中心可以一路推过一张又一张地图，看到的永远是连着的地形，而不是黑色虚空。镜头一路向东推过家园边界，画面里依次出现土路、岩丘和邻接的草地，没有一帧黑边；焦点在下面跟着换图，你手里的平移不需要停。环数越高，预生成的图越多，生成时间和内存开销也越大，按机器量力调。
 
-【设置】总开关 / 连续摄像头 / 接缝扣留 / 跨图近战兜底拦截 / 跳过特殊树 / 切焦点后镜头防露黑 / 可见邻图不休眠 / 隐藏无人地图分组 / 正在看的空图也一起隐藏 / 接缝 void 垫底 / 天气 / 温度 / 风 全速 tick / 水面结冰 全速 tick / 自动加载环数(0–5) / 邻图网格分帧重建 / 每帧重建数量；另有两个默认关闭的视觉实验项（虚空暗影 quad、虚空光照 quad）与两个默认关闭的“整图生成一致”调试项。
+• 丝滑过图：不是读条换图，而是镜头真的连续走过去。镜头中心进入另一张有效地图时，焦点自动跟着切过去，世界坐标不动，所以画面不会跳；切图的那一下画面不闪、不黑、不跳，你甚至不用松开平移镜头。相邻地图早已加载，不弹加载界面，也绝不强制缩放。焦点跟随按三条规则走：镜头中心进入另一张有效地图的六边形，立刻切；你手动点进一张空图看风景，焦点留在那里，直到镜头中心离开那张图，不会被自动抢走；在空图里移动而没进入任何有效地图，则不切。顶部栏或世界图切到别的地图时，视野还盖得住就不动镜头；盖不住才把镜头移到新图上次离开时的位置，并落在新图六边形内，不会一换焦点就露黑或莫名被弹回。过缝点击也不跳格：接缝拐角按渲染顺序取最上层，点在邻图有实体的物品会被路由过去。普通空图不会触发铺图，镜头仍围绕你真正的立足点；从告警等外部跳转落到有效范围之外、图上没有你方单位的地区时，邻圈会改为围绕当前图自己保持唤醒，镜头也能在当前图自己的方框内活动。因活跃威胁而被游戏保活的图（哪怕图上没有你方单位），会临时把缺失的空白邻圈补上；由它临时补出来的图不会继续向外无限铺环，威胁结束后按正常距离规则休眠。
 
-需要同时启用 RimExodus Framework 与 RimExodus — Seamless World（1.6 / 1.7）。
-【支持范围】RimExodus 需开启「使用 REF 地图底层」+「高兼容性原版邻图渲染」；legacy 只作回退，legacy 下的接缝/渲染问题不在支持范围（不保证、不修）。
-许可证：MIT。源码仓库：https://github.com/jessefjxm/RimExodus.Borderless
+• 接缝看起来连续：接缝一圈的虚空格只在地形层烘焙时临时垫上邻图地形，烘完立刻还原，不写存档、不改寻路。邻图是水面时，水面边缘本身会渐隐；如果不垫底，相机底色就会从缝里透出来。临时垫底不改数据，只是让这一层烘焙时有东西可画，于是水面旁不再露出黑带或亮线。三张地图交会的 1–2 格指定唯一归属，不留小三角洞。镜头压在两图交界时，左边是草地，右边接着还是同一片草地；左边是河，右边也接得上同一条河岸。
 
-CORE: never see the black void again — wherever the camera goes, there is map, so the world really does feel endless.
-RimExodus lets pawns cross map borders, but the camera near a border, zoomed out, or after a focus switch still shows unwritten black void. This pack fills the view: no black edges, no black corners, no full-black frame — the camera can pan across map after map over continuous terrain.
-(Three layers: (1) 0-5 rings of blank tiles pre-generated around every effective map, one ring at a time; (2) camera range = the union of the boxes of all effective maps, clamped back instead of ever forcing a zoom change; (3) the void ring along each seam is temporarily backfilled with the neighbor's terrain while the terrain layer is baked, and the few cells at hexagon vertices that no map draws get an opaque terrain quad, removing the dark band and the bright line.)
+• 接缝玩起来连续：新图生成时，接缝带会先照抄邻图地形再向本图过渡；之后你在地形、屋顶、岩体、建筑和污物（含污物厚度）上做的改动，会按世界偏移同步到相邻的已探明地区。你在一边铺地板、盖屋顶、炸开岩体或清理污物，另一边覆盖同一世界格的位置也会跟着变。可搬运物品只在真正拥有它的地区留一份，另一侧靠邻图渲染看得到、点击会自动路由过去，不会一份东西变两份；接缝里的影子实体只读，看得见、选得中，但不会被自动搬走。生成新图时只把自然岩石当作建筑参考，不会凭空多出一扇门；虚空格上的幽灵实体也会被清掉。
 
-An add-on pack for RimExodus (Seamless World). It does not modify the base mod; it only uses its public API plus Harmony patches.
+• 天空与光照：共享天空色按相机位置在相邻地图之间以 24 格宽度平滑混合，切焦时约 0.25 秒缓动，跨过生物群系或昼夜线时不会突然换天；黄昏跨过昼夜线时，天色沿着接缝慢慢变过去，而不是像翻页一样突然变暗。每张地图自己的天空色参与混合，同屏只显示一份混合后的共享天空色；每张地图的光照层仍走上游原版路径，本包不换材质、不额外叠色，室内灯光保持正常。特殊地图或退回 legacy 时，退回聚焦地图自己的天空色。
 
-ONE MASTER SWITCH: everything here is gated by "Enable the Endless world". When off, every option stops taking effect and each patch lets vanilla run untouched - including the ones that hook vanilla methods - so a player who does not want the Endless world is never affected. Previous choices are remembered.
+• 天气同步：RimExodus 为了性能会把远处邻图的 tick 降频，下雪、融雪和结冰也会跟着变慢。本包只把改变地面样子的那部分补回全速：风、温度、天气推进、降雪与融雪，以及河流、湖泊与海面的结冰和融冰。于是邻居地图会和当前地图一起下雪、积雪、结冰、化冰，不会只有眼前白茫茫、隔壁还是另一季。下雪时，家园和隔壁的草原会一起积起同一场雪；河面结冰、开春化冰也不会慢半拍。只补这几类会影响地面的 tick，电力、事件、野生生成等其它模拟仍按原来的降频节奏；被完全冻结或休眠的图不动。代价是一点额外模拟开销，可以在设置里按天气和水面两组分别关掉。
 
-FIVE MAIN FEATURES:
-- Map loading: 0-5 rings of blank tiles around every effective map (home, or a map with your spawned pawns) are generated in the background, one ring at a time; faction bases, quest sites, camps and already-loaded neighbours are skipped; preserved seamless outposts are regenerated; the current map's direct neighbours are frozen instead of put to sleep; the target map is pre-warmed and neighbour mesh sections are rebuilt across frames, avoiding a 1-second hitch on first entry.
-- Camera: no longer clamped to the current map's 250x250; it pans continuously inside the union of all effective maps' boxes. Focus follows by three rules (entering an effective map switches immediately; clicking an entity inside an empty map keeps the focus until the camera centre leaves that map; moving inside an empty map does not switch). No forced zoom, ever. Clicking a seam routes to the topmost map in render order.
-- Seam visuals: the void ring along a seam is temporarily backfilled with the neighbour's terrain while the terrain layer is baked (save file and pathfinding untouched); the 1-2 cells at three-map vertices get a single tile-id owner, removing the triangle hole; in native mode each map keeps the upstream vanilla lighting layer (no material swap, no mesh, no extra draw call); this pack only adjusts the shared sky tint: a 24-cell camera-position blend across neighbouring map polygons (each map's own current sky colour) with an ~0.25s focus-switch ease; legacy / master off / Endless Horizon / pocket / Space / non-root layer / disableSkyLighting fall back to the upstream focused-map sky.
-- Seam content: terrain, roofs, rock, buildings and filth (including thickness) are mirrored to the other side by offset; haulable items exist only once, the other side sees them through neighbour rendering and click routing; shadow entities are read-only so they cannot be duplicated; the generation-time building reference only syncs natural rock (so a door does not appear in the sea); entities on void cells are cleaned up.
-- Safety: walking to the map edge no longer sends a pawn to the world map; the cross-map melee fallback is blocked (fixes "10 jobs in one tick"); special trees are skipped on seamless maps (fixes "Accessing player start spot"); technical fog reveals do not trigger "discovered area" letters; unmanned map groups are hidden from the colonist bar; an old-save component shim.
+• 防呆与兼容：走到边境线不再被踢进远行队，而是停在原地；对端没生成就排队，生成后继续走即可。只拦“走出地图自动离场”，任务传送门、运输舱、被俘等原版离场照旧。跨图近战兜底、已探明地区上的特殊树生成等接缝问题会被拦下；地图生成阶段的技术揭雾不再刷“发现区域”信件；顶部殖民者栏会收起没有你方单位的空图分组，正在看的空图也可一起隐藏，地图本身还在，仍可从世界图进入。当一张不是家园的当前图最后一名友方单位离开或死亡时，焦点会一次性送回最近的有效地图（如果还有的话），不把你留在正在失效的图上。旧档能直接读，遗留的旧组件会被安全接住，读档不报错；旧档已经固化的接缝地形不会重算，运行时镜像和接缝垫底照常生效，新的顶点归属只作用于之后新生成的图。拿不到目标时原样放行，不把原版行为改坏。你关心的只是别被踢出地图、别刷红字、旧档能读——这些都有兜底。
 
-SIMULATION CATCH-UP (weather / snow / ice on throttled maps): RimExodus throttles distant neighbour maps for performance, which also slows down the ticks that change what the ground looks like. This pack runs those ticks at full speed on throttled maps too - snowfall, thaw, temperature, wind and water freezing (rivers, lakes, seas) keep advancing, so neighbour maps snow over, freeze and thaw in sync with the current map. The cost is a small amount of performance (throttled neighbours run a little more weather/ground simulation each tick); each part can be turned off under "Full-speed weather / temperature / wind" and "Full-speed water freezing".
+把这些放在一起，就是从家园一路走到天边的感觉：地图在镜头前面先铺好，焦点在脚下悄悄换过去，接缝两边是同一片地形、同一场雪和同一片渐变的天色。不用切远行队、不用点地图栏、也不用等加载画面。你不需要研究它是怎么做到的，只要把镜头往外推。
 
-SETTINGS: master switch / continuous camera / hold pawns at seams / block cross-map melee fallback / skip special trees / focus-switch camera / keep the visible ring awake / hide unmanned map groups / also hide the empty map you are viewing / seam void backfill / full-speed weather / full-speed water freezing / auto-load rings (0-5) / neighbour section budget and per-frame count. Plus two visual experiments (void shadow quad, void lighting quad) and two whole-map generation debug toggles, all off by default.
+RimExodus Borderless — Endless World
 
-Requires RimExodus Framework and RimExodus — Seamless World (1.6 / 1.7).
-SUPPORT SCOPE: RimExodus must run with the REF map backend (frameworkBackendEnabled=true) and high-compatibility native neighbor rendering (nativeNeighborRendering=true). The legacy backend is fallback only; seam/rendering issues on legacy are out of scope (not guaranteed, not fixed).
-License: MIT. Source: https://github.com/jessefjxm/RimExodus.Borderless
-</description>
+RimExodus (Seamless World) lets pawns cross the edge of a map. Borderless makes the camera, the picture and the world keep up: no unwritten black void in view, a camera that pans on and on, and terrain, buildings, weather and sky joined across every seam. It changes no files in RimExodus, RimExodus Framework or vanilla — only public APIs and Harmony patches.
+
+WHAT IT DOES
+- An endless view: wherever the camera goes, there is map. Around every effective map (your home, or a map with your pawns) 0–5 rings of blank tiles are generated in the background, one ring at a time, default 1 ring. Only blank tiles are filled: faction bases, quest sites, camps and loaded neighbours are skipped; sealed outposts that keep their record are restored. Current-map neighbours are throttled, not put to sleep, and thawed early as pawns near a seam. Camera range is the union of effective map boxes, so the centre can travel across map after map with continuous terrain and no black void. Higher rings pre-generate more maps and cost more time and memory.
+- A smooth crossing: the camera really travels, not a loading screen. Entering another effective map moves focus with the world position unchanged, so the picture does not jump; neighbours are already loaded and zoom is never forced. A focus switch from the top bar or world map leaves the camera alone while the view is covered; otherwise it moves to the new map's remembered spot. Clicking an empty Charted Area holds focus there until the camera centre leaves it; ordinary empty maps trigger no generation. An alert or other external jump to a pawnless map outside the effective range wakes the ring around that map and lets the camera move inside its own box. A pawnless map kept at full speed by active threats temporarily fills its missing blank neighbour rings, without becoming a licence to expand further.
+- Seams that look continuous: the ring of void cells along a seam is temporarily backfilled with the neighbour's terrain while the terrain layer is baked, then restored at once; nothing is written to the save and pathfinding is untouched. Where the neighbour is water, no dark band or bright line shows through. The 1–2 cells where three maps meet get a single owner, so no little triangular hole is left.
+- Seams you can play across: terrain, roofs, rock, buildings and filth (thickness included) are mirrored by world offset onto the neighbouring Charted Area. Lay flooring, build a roof, blast rock or clean filth on one side and the covering cells change too. Haulable items exist only once, in the map that owns them; the other side sees them through neighbour rendering and clicks route there, so one item never becomes two. Shadow entities at a seam are read-only: visible and selectable, but never auto-hauled.
+- Shared sky and lighting: one shared sky colour blends between neighbouring maps by camera position over a 24-cell band and eases over ~0.25 s on a focus switch, so crossing a biome or day/night line does not flip the sky. Each map's lighting layer still runs the upstream vanilla path; this mod swaps no materials and adds no extra tint, so interior lights keep their normal brightness.
+- Weather in step: RimExodus throttles far neighbour maps, which also slows snowfall, thaw and freezing. Borderless puts only the ground-changing ticks back at full speed: wind, temperature, weather progression, snowfall and thaw, and river, lake and sea freezing. Neighbour maps then snow over, freeze and thaw together with the current map, instead of only the current map changing season. Other systems keep their throttled pace; fully frozen or dormant maps are left alone. It costs a little extra simulation; weather and water switch off separately.
+- Safety and compatibility: walking to the map edge stops a pawn instead of sending them into a caravan; the far map is queued if needed, and you can walk on when ready. Cross-map melee fallbacks, special-tree generation and similar seam errors are blocked; technical fog reveals during generation no longer spam “discovered area” letters; the colonist bar hides empty map groups, including the empty map you are viewing. When a non-home current map loses its last friendly pawn, focus returns once to the nearest effective map. Old saves load, with legacy components safely caught; already-baked seam terrain is not recomputed, and runtime mirroring and seam backfill still apply.
+
+SETTINGS
+One master switch, “Enable the Endless world”, gates everything. All switches default on except those marked off; turning it off lets every patch run vanilla and remembers your choices.
+- Camera and loading: continuous camera, focus-switch camera, keep visible neighbours awake, auto-load rings (0–5, default 1), rebuild meshes across frames, sections per frame (2/4/6/8/12, default 6).
+- Seams and content: hold pawns at seams, seam void backfill, block cross-map melee fallback, skip special trees on Charted Areas, hide empty map groups, also hide the empty map you are viewing.
+- Weather and simulation: full-speed weather / temperature / wind, full-speed water freezing.
+- Off by default: two visual experiments (drop void shadow quads, drop lighting quads over void) and two generation debug switches (deterministic terrain, deterministic coast line by world coordinates).
+Vertex ownership, runtime mirroring, one-copy items, read-only shadows and letter-spam guards are always on, with no settings switch.
+
+REQUIRES
+Harmony, RimExodus Framework and RimExodus — Seamless World (see the dependency list; supports RimWorld 1.6 / 1.7).
+RimExodus must run with the REF map backend (frameworkBackendEnabled=true) and high-compatibility native neighbour rendering (nativeNeighborRendering=true); only this path is supported. The legacy backend is fallback only; seam and rendering issues on legacy are out of scope (not guaranteed, not fixed), and its sky falls back to the focused map.
+
+SOURCE
+https://github.com/jessefjxm/RimExodus.Borderless
+License: MIT</description>
   <modVersion>1.1.0</modVersion>
   <supportedVersions>
     <li>1.6</li>
