@@ -37,6 +37,53 @@ RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExod
 
 ---
 
+## 实机图库与宣传片
+
+**宣传片（YouTube，4 分 38 秒，1080p60）**：<https://www.youtube.com/watch?v=XeTB0w0v5QU>
+
+- 7 张活跃地图连续跨图一镜到底（1 倍速未暂停、UI 全程开启，焦点/殖民者栏随镜头切换）
+- 雪天绕家园地图一圈一镜到底（1 倍速未暂停、存档原始倍率未修改、回到起点）
+- 干净的 4K 全景：草原 / 温带森林 / 针叶林 / 热带雨林 / 荧光森林 / 沙漠 / 苔原 / 海岸与河流
+
+> 图片均来自工坊图库与 `workshop/screenshots/`；点击可看大图。
+
+<table>
+<tr>
+<td width="50%"><img src="workshop/screenshots/01-coast-mixed.jpg" width="480"><br><sub>海岸与混合地形</sub></td>
+<td width="50%"><img src="workshop/screenshots/02-grasslands.jpg" width="480"><br><sub>草原（void-aware 重拼）</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="workshop/screenshots/03-temperate-forest.jpg" width="480"><br><sub>温带森林</sub></td>
+<td width="50%"><img src="workshop/screenshots/04-boreal-forest.jpg" width="480"><br><sub>针叶林（修补湖面截断）</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="workshop/screenshots/05-tundra.jpg" width="480"><br><sub>苔原（无雪裁切）</sub></td>
+<td width="50%"><img src="workshop/screenshots/06-desert.jpg" width="480"><br><sub>沙漠（同群系黄褐裁切）</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="workshop/screenshots/07-tropical-rainforest.jpg" width="480"><br><sub>热带雨林</sub></td>
+<td width="50%"><img src="workshop/screenshots/08-glowforest.jpg" width="480"><br><sub>荧光森林</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="workshop/screenshots/09-river.jpg" width="480"><br><sub>河流</sub></td>
+<td width="50%"><img src="workshop/screenshots/10-focus-switch.jpg" width="480"><br><sub>焦点与 UI 同步切换</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="workshop/screenshots/11-seam.jpg" width="480"><br><sub>接缝连续</sub></td>
+<td width="50%"><img src="workshop/screenshots/12-sky.jpg" width="480"><br><sub>共享天空</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="workshop/screenshots/13-motion.gif" width="480"><br><sub>跨图焦点切换 GIF</sub></td>
+<td width="50%"><img src="workshop/screenshots/14-motion-poster.jpg" width="480"><br><sub>一镜到底海报</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="workshop/screenshots/15-snow-loop.gif" width="480"><br><sub>雪天绕家园地图一圈 GIF</sub></td>
+<td width="50%"><img src="workshop/screenshots/16-snow-loop-poster.jpg" width="480"><br><sub>雪天环线海报</sub></td>
+</tr>
+</table>
+
+---
+
 ## 五块功能地图（先看这个）
 
 > 玩家向的完整说明看本节和下面的“一、逐项说明”；**agent 向的功能地图、owner 分工、设置项口径**看

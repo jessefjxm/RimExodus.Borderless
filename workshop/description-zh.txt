@@ -1,5 +1,7 @@
 [b]RimExodus Borderless — 无边世界[/b]
 
+[b]宣传片（YouTube，4 分 38 秒，1080p60）[/b]：https://www.youtube.com/watch?v=XeTB0w0v5QU
+
 RimExodus（Seamless World）让单位能跨过地图边界。本包让镜头、画面和内容跨过去也不露馅：视野里不再出现没画出来的黑色虚空，镜头一路平移，地形、建筑、天气和天空在接缝两边连成同一个世界。你可以从家园一路走到相邻的草原、荒漠、雪原与海岸，不用组远行队，也不用在地图之间点来点去。
 
 不改动 RimExodus、RimExodus Framework 或原版的任何文件，只用公开接口与 Harmony 补丁。
