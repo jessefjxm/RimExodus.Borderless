@@ -25,7 +25,7 @@ RimExodus (Seamless World) lets pawns cross the edge of a map. Borderless makes 
 [b]PROMO VIDEO / DEMO[/b]
 Camera crossing seams and focus following in motion:
 [img]https://images.steamusercontent.com/ugc/12936883541298646637/C4B47A1A959965697326B66A436DE6AC80CDD403/[/img]
-Motion preview: the GIF above is a real, uncut cross-map camera take. The full 102-second 1080p promo is delivered as an MP4 with this update.
+Motion preview: the GIF above is a real, uncut cross-map camera take.
 
 [b]SETTINGS[/b]
 One master switch, “Enable the Endless world”, gates everything. All switches default on except those marked off; turning it off lets every patch run vanilla and remembers your choices.
