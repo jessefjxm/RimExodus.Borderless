@@ -7,8 +7,8 @@
     "preview": "D:\\工作综合区\\rimworld-mod-lab\\src\\RimExodusBorderless\\About\\preview.png",
     "description_en": "D:\\工作综合区\\rimworld-mod-lab\\src\\RimExodusBorderless\\workshop\\description-en.txt",
     "description_zh": "D:\\工作综合区\\rimworld-mod-lab\\src\\RimExodusBorderless\\workshop\\description-zh.txt",
-    "note_en": "Content update: tick whitelist for weather / snow / ice — neighbour maps now snow, freeze and thaw in sync; the mod description was rewritten for players.",
-    "note_zh": "内容更新：天气 / 积雪 / 结冰的 tick 白名单（邻图同步下雪、结冰、化冰）；说明改为玩家向。",
+    "note_en": "Content update: neighbour-ring rendering around empty / non-effective focused maps and threat-keepalive ring loading; camera-weighted shared sky tint between neighbouring maps with ~0.25s focus-switch ease (replaces the old native sky/lighting takeover, fixing dark interiors at night); 'Charted Area' naming and localization sync.",
+    "note_zh": "内容更新：空图 / 非有效聚焦图的邻圈渲染与威胁保活图铺环修复；native 天空 tint 改为按相机位置在相邻地图间 24 格权重混合并带切焦缓动（替代旧的三件套，修复夜间室内发黑）；已探明地区名称与本地化同步。",
     "workshopDeps": [
       "2009463077",
       "3830299150",
