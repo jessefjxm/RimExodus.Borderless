@@ -7,8 +7,8 @@
     "preview": "D:\\工作综合区\\rimworld-mod-lab\\src\\RimExodusBorderless\\workshop\\preview.jpg",
     "description_en": "D:\\工作综合区\\rimworld-mod-lab\\src\\RimExodusBorderless\\workshop\\description-en.txt",
     "description_zh": "D:\\工作综合区\\rimworld-mod-lab\\src\\RimExodusBorderless\\workshop\\description-zh.txt",
-    "note_en": "This is a description, gallery and update-note refresh only; the mod assemblies and in-game code are unchanged (still the current 60142e3 compatibility build).\n\n• New/replaced one-take: recorded from the user's save \"长镜头1\" — 7 active maps with one colonist each (uid2→0→4→8→11→13→18). The camera travels one way from the top-left active map to the bottom-right active map, crossing 7 maps continuously; focus and the colonist bar switch with the camera. 1x speed, unpaused, UI on, no cuts, ~83s at 60fps output; start/end stay inside the normal camera range, no void overshoot.\n• Removed the unrelated \"12 colonists / 12 maps\" proof segment and HUD/montage proof images, plus all \"returns to start / two laps\" wording.\n• Gallery: slot 10 is now the new in-game focus-switch shot with UI highlight; slot 13 GIF and slot 14 poster refreshed; other clean panoramas unchanged; ice-sheet remains omitted.\n• Promo v3 (2:33, 1920×1080 60fps, higher-quality encode) updated accordingly; GIF/poster in the workshop gallery.\n• No new mod code or assemblies are included in this update (descriptions, gallery, update note and promo media only).",
-    "note_zh": "本次为说明、图库与更新日志刷新（模组程序集与游戏内代码不变，仍为当前 60142e3 兼容版）。\n\n• 新增/替换一镜到底实拍：使用玩家提供的【长镜头1】存档，7 张活跃地图各 1 名殖民者（uid2→0→4→8→11→13→18）。镜头从最左上活动地图单程移动到最右下活动地图，连续跨 7 图；焦点与殖民者栏随镜头自动切换。全程 1 倍速、未暂停、UI 开启、无剪辑，约 83 秒 60fps 输出；起点/终点均在正常可移动范围内，无虚空越界。\n• 移除了此前与主题无关的“12 名殖民者 / 12 张地图”证明段、HUD/蒙太奇证明图，以及“回到起点/双圈”措辞；说明与图库不再使用这些内容。\n• 图库更新：第 10 张换成新存档实拍焦点切换（UI 高亮切换），第 13 张 GIF、第 14 张海报更新；其余干净全景不变；冰原图仍不展示。\n• 宣传片 v3（2 分 33 秒、1920×1080 60fps、较高质量编码）同步更新；GIF/海报见工坊图库。\n• 本次没有新的模组代码或程序集变更（只更新说明、图库、更新日志与宣传素材）。",
+    "note_en": "This is a gallery, description and update-note refresh only; the mod assemblies and in-game code are unchanged (still the current 60142e3 compatibility build).\n\n• One-take (7 active maps / cross-map): recorded from the user's save \"长镜头1\" with one colonist on each of 7 active maps (uid2→0→4→8→11→13→18); a single pass from the top-left active map to the bottom-right active map, with focus and the colonist bar switching along the way. 1x, unpaused, UI on, no cuts, ~83s at 60fps, no void overshoot.\n• New snowy loop one-take: recorded from the old winter save (host map 300×300) with the save's own camera zoom (31.486) unchanged; 1x, unpaused, HUD hidden, real key input; loops around the home map (~125.9s) and returns to start; SnowHard weather; camera stays within normal movable range, no void. Added the snowy GIF (slot 15) and poster (slot 16) to the gallery.\n• Removed the earlier \"12 colonists / 12 maps\" proof segment and HUD/montage proof images, and the \"returns to start / two laps\" wording (the snowy loop keeps its literal loop-to-start meaning).\n• Promo v4 (~4:38, 1920×1080 60fps, higher-quality encode) includes both one-takes; clean panoramas and seam/sky/snow stills retained; ice-sheet remains omitted.\n• No new mod code or assemblies are included in this update.",
+    "note_zh": "本次为图库、说明与更新日志刷新（模组程序集与游戏内代码不变，仍为当前 60142e3 兼容版）。\n\n• 一镜到底（7 张活跃地图 · 跨图）：使用玩家提供的【长镜头1】存档，7 张活跃地图各 1 名殖民者（uid2→0→4→8→11→13→18）；单程从最左上活动地图移动到最右下活动地图，焦点与殖民者栏随镜头自动切换。1 倍速、未暂停、UI 开启、无剪辑，约 83 秒 60fps；无虚空越界。\n• 新增雪天环线一镜到底：使用旧冬季存档，宿主地图 300×300；**使用存档自带相机倍率（31.486）未修改**，1 倍速、未暂停、HUD 隐藏、真实按键；绕家园地图一圈（约 125.9 秒）后回到起点；雪天（SnowHard），镜头始终在正常可移动范围内，无虚空。图库新增该雪天 GIF（15）与海报（16）。\n• 移除此前的“12 名殖民者 / 12 张地图”证明段、HUD/蒙太奇证明图和“回到起点/双圈”措辞（仅雪天环线保留“回到起点”的环线语义）。\n• 宣传片 v4（约 4 分 38 秒、1920×1080 60fps、较高质量编码）包含上述两段一镜到底；干净全景与接缝/天空/雪景图保留；冰原图仍不展示。\n• 本次没有新的模组代码或程序集变更。",
     "workshopDeps": [
       "2009463077",
       "3830299150",
@@ -35,7 +35,9 @@
       "screenshots/11-seam.jpg",
       "screenshots/12-sky.jpg",
       "screenshots/13-motion.gif",
-      "screenshots/14-motion-poster.jpg"
+      "screenshots/14-motion-poster.jpg",
+      "screenshots/15-snow-loop.gif",
+      "screenshots/16-snow-loop-poster.jpg"
     ],
     "clear_gallery": 0,
     "remove_gallery_index": 0
