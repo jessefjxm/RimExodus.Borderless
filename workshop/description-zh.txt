@@ -4,29 +4,29 @@ RimExodus（Seamless World）让单位能跨过地图边界。本包让镜头、
 
 不改动 RimExodus、RimExodus Framework 或原版的任何文件，只用公开接口与 Harmony 补丁。
 
-[img]https://images.steamusercontent.com/ugc/11443780029307777266/E1E482A53A8F20E1BC84AA1FAAB435BB8BE2555D/[/img]
+[img]https://images.steamusercontent.com/ugc/13401866236737262757/E1E482A53A8F20E1BC84AA1FAAB435BB8BE2555D/[/img]
 
 [b]功能[/b]
 • 无边视野：镜头走到哪里，哪里就有地图。每张有效地图（家园，或图上有你方单位的地图）周围 0–5 圈的空白地块在后台逐圈生成，默认 1 圈；只补空白地块，派系基地、任务地点、营地、已加载邻图与封存前哨一律跳过。当前图的直接邻图只降频、不休眠，接近接缝时提前解冻。镜头活动范围是所有有效地图方框的并集，镜头中心能连续推过一张又一张地图，看到的永远是连着的地形。环数越高，生成时间和内存开销越大，按机器量力调。
-[img]https://images.steamusercontent.com/ugc/11443780029307777266/E1E482A53A8F20E1BC84AA1FAAB435BB8BE2555D/[/img]
-[img]https://images.steamusercontent.com/ugc/12997051193329580372/2747EF0CF7DEF822D7B59E13C4B72D6796D33D07/[/img]
+[img]https://images.steamusercontent.com/ugc/13401866236737262757/E1E482A53A8F20E1BC84AA1FAAB435BB8BE2555D/[/img]
+[img]https://images.steamusercontent.com/ugc/13212986309479621229/2747EF0CF7DEF822D7B59E13C4B72D6796D33D07/[/img]
 • 丝滑过图：不是读条换图，而是镜头真的连续走过去。镜头中心进入另一张有效地图时焦点自动跟随，世界坐标不动，画面不跳、不黑、不闪，也不用松开平移；邻图早已加载，不弹加载界面，绝不强制缩放。手动点进空图看风景时焦点会留在那里，直到镜头中心离开；从告警跳到有效范围外时，邻圈会围绕当前图保持唤醒；因活跃威胁保活的图会临时补齐空白邻圈，但不会继续无限铺环。
-[img]https://images.steamusercontent.com/ugc/10276895795708513027/35A7479EABA5F3EB8F04F64573907F369518D645/[/img]
+[img]https://images.steamusercontent.com/ugc/15849871605637455785/6D3E448E60805A35634C5A7216896A19732C4ED9/[/img]
 • 接缝看起来连续：接缝一圈的虚空格只在地形层烘焙时临时垫上邻图地形，烘完立即还原，不写存档、不改寻路；邻图是水面时不再透出相机底色，水面旁没有黑带或亮线。三张地图交会的 1–2 格指定唯一归属，不留小三角洞。
-[img]https://images.steamusercontent.com/ugc/11877085054211227258/F7864257EC41F83A162B2BEBE4410AB1CA13832F/[/img]
-[img]https://images.steamusercontent.com/ugc/15637928728669038065/3388873D6291951C195567C1B459197C7216016F/[/img]
+[img]https://images.steamusercontent.com/ugc/14974796145747234867/F7864257EC41F83A162B2BEBE4410AB1CA13832F/[/img]
+[img]https://images.steamusercontent.com/ugc/14314031422247739048/3388873D6291951C195567C1B459197C7216016F/[/img]
 • 接缝玩起来连续：新图生成时接缝带先照抄邻图地形再向本图过渡；之后地形、屋顶、岩体、建筑与污物（含厚度）的改动按世界偏移镜像到相邻的已探明地区。可搬运物品只留一份，另一侧靠邻图渲染与点击路由；影子实体只读；新图生成只把自然岩石当作建筑参考，不会凭空多出一扇门。
-[img]https://images.steamusercontent.com/ugc/17037405847611728857/D06BE9038C51D06AF775598440252FAA4CE1D3AB/[/img]
-[img]https://images.steamusercontent.com/ugc/17826120824803911950/2B372FA38723AAAFF253A13D5273B144435B693C/[/img]
+[img]https://images.steamusercontent.com/ugc/15185522018811605186/D06BE9038C51D06AF775598440252FAA4CE1D3AB/[/img]
+[img]https://images.steamusercontent.com/ugc/16659695060454012908/2B372FA38723AAAFF253A13D5273B144435B693C/[/img]
 • 天空与光照：共享天空色按相机位置在相邻地图之间以 24 格宽度平滑混合，切焦时约 0.25 秒缓动，跨生物群系或昼夜线时天色慢慢变过去。每张地图的光照层仍走上游原版路径，不换材质、不额外叠色，室内灯光正常；特殊地图或 legacy 退回聚焦图天空色。
-[img]https://images.steamusercontent.com/ugc/15637928728669038065/3388873D6291951C195567C1B459197C7216016F/[/img]
+[img]https://images.steamusercontent.com/ugc/14314031422247739048/3388873D6291951C195567C1B459197C7216016F/[/img]
 • 天气同步：只把改变地面样子的那部分 tick 补回全速：风、温度、天气推进、降雪与融雪，以及河、湖、海的结冰与融冰。于是邻居地图和当前图一起下雪、积雪、结冰、化冰，不会眼前白茫茫、隔壁另一季。其它模拟仍按原来降频，被冻结或休眠的图不动；额外开销可在设置里分两组关掉。
-[img]https://images.steamusercontent.com/ugc/17119047046646500154/1295A7A987FE7556662FEB0D03CD43E259908713/[/img]
+[img]https://images.steamusercontent.com/ugc/16207903324641551646/1295A7A987FE7556662FEB0D03CD43E259908713/[/img]
 • 防呆与兼容：走到边境线不再被踢进远行队，只拦“走出地图自动离场”，任务传送门、运输舱、被俘等原版离场照旧。跨图近战兜底、已探明地区特殊树、技术揭雾刷屏、空图分组等问题都有处理。非家园当前图的最后一名友方单位离开或死亡时，焦点会送回最近的有效地图。旧档可直接读，遗留组件有安全空壳；已固化的接缝地形不重算，运行时镜像与接缝垫底照常生效。
 
 [b]宣传片 / 演示[/b]
 镜头连续推过接缝、焦点自动跟随的动态预览：
-[img]https://images.steamusercontent.com/ugc/11211871753331807215/9CD1E1BAB92DAD47822989A4790BC6197925AEC1/[/img]
+[img]https://images.steamusercontent.com/ugc/17239184800415186528/3C64ABCCC5B7EFC5C87550345C91AD7958044617/[/img]
 动态预览：上方 GIF 动图（真实跨图运镜，无剪辑）。
 
 [b]设置[/b]
