@@ -166,7 +166,7 @@ namespace RimExodusBorderless
 
         private static Vector2 StableOriginOf(Map map)
         {
-            return SeamlessViewProjection.TryGetStableOrigin(map, out var origin) ? origin : Vector2.zero;
+            return BorderlessDebugOrigin.TryGetDebugOrigin(map, out var origin) ? origin : Vector2.zero;
         }
 
         /// <summary>镜像 upstream CoastalEdgeFill.Apply(Map, PlanetTile)，差异只有种子与采样坐标。</summary>

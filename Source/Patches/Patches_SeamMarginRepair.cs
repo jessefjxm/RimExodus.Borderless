@@ -204,7 +204,7 @@ namespace RimExodusBorderless
                 {
                     tile = nbTile,
                     map = nb,
-                    offset = SeamlessViewProjection.StableNeighborOffset(nb, map)
+                    offset = BorderlessDebugOrigin.NeighborOffset(nb, map)
                 };
                 if (VertexPatch.TryPolygon(nbTile, mapSize, out var nbPoly)) target.polygon = nbPoly;
                 target.band = VertexPatch.GetSeamBand(nbTile, mapSize);

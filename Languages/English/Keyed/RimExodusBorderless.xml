@@ -52,5 +52,25 @@
   <RimExodusBorderless_SettingsAutoLoadRingLabel>Auto-load rings (currently {0}; 0 = don't pre-generate, 1 = one ring)</RimExodusBorderless_SettingsAutoLoadRingLabel>
 
   <RimExodusBorderless_SettingsNote>Everything here is also gated by the master switch above. Auto-generated surrounding maps, the continuous camera and the colonist-bar filter are on by default; each has its own toggle. This page is validated on the native path (REF map backend + high-compatibility native neighbour rendering); the legacy backend is fallback only and issues on it are out of scope.</RimExodusBorderless_SettingsNote>
+  <RimExodusBorderless_KeepaliveGizmoLabel>Inspect why active</RimExodusBorderless_KeepaliveGizmoLabel>
+  <RimExodusBorderless_KeepaliveGizmoDesc>Checks on demand why this map is not dormant: player-faction units (colonists, animals, mechanoids), player home, current focus, or active threats.</RimExodusBorderless_KeepaliveGizmoDesc>
+  <RimExodusBorderless_KeepaliveReportTitle>Why this map is active: {0}</RimExodusBorderless_KeepaliveReportTitle>
+  <RimExodusBorderless_KeepaliveMapLabel>Map: {0}</RimExodusBorderless_KeepaliveMapLabel>
+  <RimExodusBorderless_KeepaliveFocusLine>Current focused map: {0}</RimExodusBorderless_KeepaliveFocusLine>
+  <RimExodusBorderless_KeepaliveHomeLine>Player home: {0}</RimExodusBorderless_KeepaliveHomeLine>
+  <RimExodusBorderless_KeepaliveYes>yes</RimExodusBorderless_KeepaliveYes>
+  <RimExodusBorderless_KeepaliveNo>no</RimExodusBorderless_KeepaliveNo>
+  <RimExodusBorderless_KeepaliveUnitsNone>Player-faction units: none</RimExodusBorderless_KeepaliveUnitsNone>
+  <RimExodusBorderless_KeepaliveUnitsLine>Player-faction units: {0} total ({1} colonists, {2} animals, {3} mechanoids, {4} other)</RimExodusBorderless_KeepaliveUnitsLine>
+  <RimExodusBorderless_KeepaliveUnitsList>Names: {0}</RimExodusBorderless_KeepaliveUnitsList>
+  <RimExodusBorderless_KeepaliveThreatLine>Active threats: {0}</RimExodusBorderless_KeepaliveThreatLine>
+  <RimExodusBorderless_KeepaliveReasonFocus>current focused map</RimExodusBorderless_KeepaliveReasonFocus>
+  <RimExodusBorderless_KeepaliveReasonHome>player home</RimExodusBorderless_KeepaliveReasonHome>
+  <RimExodusBorderless_KeepaliveReasonUnits>player-faction units present</RimExodusBorderless_KeepaliveReasonUnits>
+  <RimExodusBorderless_KeepaliveReasonThreat>active threats present</RimExodusBorderless_KeepaliveReasonThreat>
+  <RimExodusBorderless_KeepaliveConclusion>Assessment: kept active because of {0}.</RimExodusBorderless_KeepaliveConclusion>
+  <RimExodusBorderless_KeepaliveConclusionUnknown>Assessment: none of the known reasons above applies, yet the map is not dormant; another keep-alive rule, event or mod may be keeping it active.</RimExodusBorderless_KeepaliveConclusionUnknown>
+  <RimExodusBorderless_KeepaliveInspectLine>Active: {0} player-faction unit(s) (colonists {1}, animals {2}, mechanoids {3}, other {4})</RimExodusBorderless_KeepaliveInspectLine>
+  <RimExodusBorderless_KeepaliveNotLoaded>Map is not loaded (possibly dormant).</RimExodusBorderless_KeepaliveNotLoaded>
 </LanguageData>
 

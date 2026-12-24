@@ -110,14 +110,14 @@ namespace RimExodusBorderless
                 SeamlessTileGraph.PopulateNeighbors(map, neighbors);
                 if (neighbors.Count == 0) return; // 口袋图 / 未接入无缝层：原版行为
                 // 统一到 RE 稳定原点契约（bug232）：每个邻图每段只解析一次偏移，避免每格调用 TryProject；
-                // 与 link.offset / TryProject / TryGetStableOrigin 差一致。
+                // 与 link.offset / TryProject / TryGetDebugOrigin 差一致。
                 for (var i = 0; i < neighbors.Count; i++)
                 {
                     var n = neighbors[i];
                     var offset = n.offset;
                     if (n.map != null && !n.map.Disposed)
                     {
-                        try { offset = SeamlessViewProjection.StableNeighborOffset(n.map, map); }
+                        try { offset = BorderlessDebugOrigin.NeighborOffset(n.map, map); }
                         catch { offset = n.offset; }
                     }
                     neighborOffsets.Add(offset);

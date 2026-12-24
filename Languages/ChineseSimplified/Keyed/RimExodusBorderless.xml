@@ -52,4 +52,24 @@
   <RimExodusBorderless_SettingsAutoLoadRingLabel>自动加载环数（当前 {0} 环；0=不预生成，1=只补一圈）</RimExodusBorderless_SettingsAutoLoadRingLabel>
 
   <RimExodusBorderless_SettingsNote>以上各项都还受最上面的总开关门控。自动铺周边地图、连续摄像头、殖民者栏过滤都默认开启，且各有独立开关。本页按 native（REF 地图底层 + 高兼容性原版邻图渲染）验收；legacy 只作回退，legacy 下的问题不在支持范围。</RimExodusBorderless_SettingsNote>
+  <RimExodusBorderless_KeepaliveGizmoLabel>检查为何保持活跃</RimExodusBorderless_KeepaliveGizmoLabel>
+  <RimExodusBorderless_KeepaliveGizmoDesc>按当前状态检查这张地图为什么没有被休眠：玩家单位（殖民者/动物/机械体）、家园、当前聚焦或活跃威胁。</RimExodusBorderless_KeepaliveGizmoDesc>
+  <RimExodusBorderless_KeepaliveReportTitle>为何保持活跃：{0}</RimExodusBorderless_KeepaliveReportTitle>
+  <RimExodusBorderless_KeepaliveMapLabel>地图：{0}</RimExodusBorderless_KeepaliveMapLabel>
+  <RimExodusBorderless_KeepaliveFocusLine>当前聚焦地图：{0}</RimExodusBorderless_KeepaliveFocusLine>
+  <RimExodusBorderless_KeepaliveHomeLine>玩家家园：{0}</RimExodusBorderless_KeepaliveHomeLine>
+  <RimExodusBorderless_KeepaliveYes>是</RimExodusBorderless_KeepaliveYes>
+  <RimExodusBorderless_KeepaliveNo>否</RimExodusBorderless_KeepaliveNo>
+  <RimExodusBorderless_KeepaliveUnitsNone>玩家阵营单位：无</RimExodusBorderless_KeepaliveUnitsNone>
+  <RimExodusBorderless_KeepaliveUnitsLine>玩家阵营单位：共 {0}（殖民者 {1}，动物 {2}，机械体 {3}，其它 {4}）</RimExodusBorderless_KeepaliveUnitsLine>
+  <RimExodusBorderless_KeepaliveUnitsList>名单：{0}</RimExodusBorderless_KeepaliveUnitsList>
+  <RimExodusBorderless_KeepaliveThreatLine>活跃威胁：{0}</RimExodusBorderless_KeepaliveThreatLine>
+  <RimExodusBorderless_KeepaliveReasonFocus>当前聚焦地图</RimExodusBorderless_KeepaliveReasonFocus>
+  <RimExodusBorderless_KeepaliveReasonHome>玩家家园</RimExodusBorderless_KeepaliveReasonHome>
+  <RimExodusBorderless_KeepaliveReasonUnits>有玩家阵营单位</RimExodusBorderless_KeepaliveReasonUnits>
+  <RimExodusBorderless_KeepaliveReasonThreat>有活跃威胁</RimExodusBorderless_KeepaliveReasonThreat>
+  <RimExodusBorderless_KeepaliveConclusion>判断：该图保持活跃（{0}）。</RimExodusBorderless_KeepaliveConclusion>
+  <RimExodusBorderless_KeepaliveConclusionUnknown>判断：以上已知原因均不满足，但该图当前未休眠；可能由其它保活规则、事件或模组保持活跃。</RimExodusBorderless_KeepaliveConclusionUnknown>
+  <RimExodusBorderless_KeepaliveInspectLine>活跃：{0} 个玩家阵营单位（殖民者 {1}，动物 {2}，机械体 {3}，其它 {4}）</RimExodusBorderless_KeepaliveInspectLine>
+  <RimExodusBorderless_KeepaliveNotLoaded>地图尚未加载（可能已休眠）。</RimExodusBorderless_KeepaliveNotLoaded>
 </LanguageData>

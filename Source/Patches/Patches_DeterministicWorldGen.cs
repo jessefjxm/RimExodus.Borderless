@@ -76,7 +76,7 @@ namespace RimExodusBorderless
                     return true;
 
                 // 稳定原点 O(map)（bug232）：地块 parent / 原生 parent 图组件统一走 public API，原生图不再误用 0。
-                if (!SeamlessViewProjection.TryGetStableOrigin(map, out var origin)) origin = UnityEngine.Vector2.zero;
+                if (!BorderlessDebugOrigin.TryGetDebugOrigin(map, out var origin)) origin = UnityEngine.Vector2.zero;
                 var seed = WorldSeed();
 
                 var elevation = BuildElevationModule(seed);

@@ -339,13 +339,13 @@ namespace RimExodusBorderless
 
         /// <summary>
         /// 该图在世界坐标系里的稳定原点 O(map)（RE bug232：地块图在 parent，原生 parent 图在
-        /// SeamlessTileManager 组件；统一走 public TryGetStableOrigin，原生图不再被当成 0）。
+        /// SeamlessTileManager 组件；统一走 public TryGetDebugOrigin，原生图不再被当成 0）。
         /// </summary>
         private static Vector2 OriginOf(Map map)
         {
             try
             {
-                if (SeamlessViewProjection.TryGetStableOrigin(map, out var origin)) return origin;
+                if (BorderlessDebugOrigin.TryGetDebugOrigin(map, out var origin)) return origin;
             }
             catch
             {
@@ -361,7 +361,7 @@ namespace RimExodusBorderless
         /// </summary>
         private static bool OffsetIsSane(Map source, Map target, IntVec3 offset)
         {
-            var stable = SeamlessViewProjection.StableNeighborOffset(target, source);
+            var stable = BorderlessDebugOrigin.NeighborOffset(target, source);
             if (offset.x != stable.x || offset.z != stable.z) return false;
             if (Mathf.Abs(offset.x) < 8 && Mathf.Abs(offset.z) < 8) return false;
             return true;

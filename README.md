@@ -274,6 +274,20 @@ RimExodus 会按「降频地图 tick 比例」跳过邻图的一部分 `MapPreTi
   避免同一 tick 补跑两遍（Waves 重新发布后自动接管）。
 - 两个开关：`whitelistWeather`（默认开）、`whitelistWater`（默认开）；受总开关门控。
 
+### 12. 跨图人工光照连续（`Source/Rendering/CrossMapGlow.cs`，2026-12-24）
+
+上游 RE 在 PR #26 反馈中把“接缝两侧人工光照连续”明确留给 Borderless。本包在光照覆盖层生成期间
+临时合并直接已加载邻居同一世界格的原始 `GlowGrid` 光照（经 `SeamlessViewProjection.TryProject` 实时偏移），
+只影响 `VisualGlowAt` 的返回值/光照网格顶点色：不改持久 glow、玩法、存档或工具提示；灯变化会把对应
+邻图 `GroundGlow` 分区标脏；Endless Horizon 激活、非根表层、legacy 或异常时自动退回每图原光。
+
+### 13. 按需检查“为何保持活跃”（`Source/Patches/Patches_KeepaliveInspect.cs`，2026-12-24）
+
+上游 RE 拒绝了 PR #30 的 250-tick 常驻告警；按作者建议改为按需报告：世界地图选中仍在活跃的地块图时，
+gizmo 栏出现「检查为何保持活跃」，点击后按当前状态列出当前聚焦/玩家家园、玩家阵营单位（殖民者/动物/
+机械体/其它及名单）与活跃威胁；检查面板同时追加一行玩家单位摘要。**没有轮询、没有常驻告警、没有新缓存**。
+
+
 ---
 
 ## 二、主要接管点（完整功能地图见 `docs/design/borderless-feature-map.md`）

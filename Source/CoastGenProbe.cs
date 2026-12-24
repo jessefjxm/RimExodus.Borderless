@@ -857,7 +857,7 @@ namespace RimExodusBorderless
         {
             try
             {
-                if (SeamlessViewProjection.TryGetStableOrigin(map, out var origin))
+                if (BorderlessDebugOrigin.TryGetDebugOrigin(map, out var origin))
                     return "(" + F1(origin.x) + "," + F1(origin.y) + ")";
             }
             catch

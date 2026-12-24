@@ -21,7 +21,7 @@ namespace RimExodusBorderless
     ///
     /// 【做法】按 tile id 选**唯一 owner**，owner 图把这几格当真实地形：
     ///   1. 每个顶点 j 的三张图 = {本图, 邻居[j-1], 邻居[j]}（RE 口径：边 j ↔ 邻居 j，顶点 j 由边 j-1/j 共享）；
-    ///   2. 邻居偏移用 RE 稳定原点差 `SeamlessViewProjection.StableNeighborOffset(target, source)`
+    ///   2. 邻居偏移用 RE 稳定原点差 `BorderlessDebugOrigin.NeighborOffset(target, source)`
     ///      = round(O(target) − O(source))（bug232；与 link.offset / TryProject 一致）。只有邻居地图
     ///      尚未生成/不可用时才回退到共享边中点差（生成期/外圈缺口），且地图集合签名变化后会重建缓存；
     ///   3. 顶点 Cheb 半径 4（旧 2 格取整余量 + 拟合残差 2 格）内、格中心同时落在三张多边形外的格 = 顶点缝格；
@@ -364,7 +364,7 @@ namespace RimExodusBorderless
                 if (!IsValidNeighborMap(selfMap, nbMap)) continue;
                 existing[e] = true;
                 neighborMaps[e] = nbMap;
-                offsets[e] = SeamlessViewProjection.StableNeighborOffset(nbMap, selfMap);
+                offsets[e] = BorderlessDebugOrigin.NeighborOffset(nbMap, selfMap);
                 if (TryPolygon(nbTile, mapSize, out var nbPoly)) polygons[e] = nbPoly;
                 var nbBand = GetSeamBand(nbTile, mapSize);
                 bands[e] = nbBand;
@@ -722,7 +722,7 @@ namespace RimExodusBorderless
         /// <summary>
         /// 相邻两图 offset（契约 neighborLocal + offset = sourceLocal）：
         /// - 先确认两端是世界网格上的真实邻居，并对齐层级/尺寸；非邻居返回 false；
-        /// - 两端 Map 都存在时用 RE 稳定原点差 `SeamlessViewProjection.StableNeighborOffset(target, source)`
+        /// - 两端 Map 都存在时用 RE 稳定原点差 `BorderlessDebugOrigin.NeighborOffset(target, source)`
         ///   = round(O(target) − O(source))（bug232 唯一契约，与 link.offset / TryProject 一致）；
         /// - 邻居图尚未生成/不可用时才回退到原来的共享边中点差 round(midSource − midTarget)。
         ///   注意**不能**用"中点在两图里最近的一对边"来配对：两张图的多边形各自建在自己的本地坐标系里、
@@ -756,7 +756,7 @@ namespace RimExodusBorderless
             var targetMap = FindMapFor(target, targetSize);
             if (sourceMap != null && targetMap != null)
             {
-                offset = SeamlessViewProjection.StableNeighborOffset(targetMap, sourceMap);
+                offset = BorderlessDebugOrigin.NeighborOffset(targetMap, sourceMap);
                 usedStableOrigin = true;
                 return true;
             }
