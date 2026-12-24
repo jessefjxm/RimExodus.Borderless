@@ -176,14 +176,15 @@ namespace RimExodusBorderless
         /// </summary>
         internal static void RegisterManualPatches(Harmony harmony)
         {
-            // 鼠标拾取归属：按渲染顺序取最上层邻图（接缝拐角处主 mod 的正序会选到下面那张）。
-            TryBind(harmony, "SeamlessMapUtility.TryResolveMapPosition (topmost owner)",
+            // 鼠标拾取：上游负责按实际绘制计划取最上层（含邻图地形）；Borderless 只补
+            // 「当前格没有可选中实体、邻图同一世界格有实体」时的实体路由（Postfix，不覆盖上游结果）。
+            TryBind(harmony, "SeamlessMapUtility.TryResolveMapPosition (entity route)",
                 () => AccessTools.Method(typeof(SeamlessMapUtility), nameof(SeamlessMapUtility.TryResolveMapPosition),
                     new[]
                     {
                         typeof(Vector3), typeof(Map), typeof(Map).MakeByRefType(), typeof(IntVec3).MakeByRefType()
                     }),
-                typeof(Patch_ClickOwnerTopmost), "Prefix", null);
+                typeof(Patch_ClickOwnerTopmost), null, "Postfix");
 
             // 接缝 void 垫底（2026-12-03 修黑带/白线）。Prefix 临时写 topGrid、Postfix 立即还原，
             // 所以必须成对绑定；只绑一半会留下被改写的地形。
