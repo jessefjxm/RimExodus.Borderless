@@ -102,7 +102,7 @@ namespace RimExodusBorderless
             SeamLiveMirror.Install(harmony);
             SeamShadowReadOnly.Install(harmony);
 
-            Log.Message("[RimExodus.Borderless] build=backport-1.1.0");
+            Log.Message("[RimExodus.Borderless] build=backport-1.2.0");
             RenderBackend.LogStartup();
             Log.Message("[RimExodus.Borderless] loaded. GetPatchedMethods: "
                 + harmony.GetPatchedMethods().Count() + " methods; tickWeather=" + Settings.whitelistWeather

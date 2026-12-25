@@ -27,7 +27,7 @@ RimExodus 本体把地图的硬边界变成了接缝，让单位可以走过去�
 
 **依赖**：Harmony（`brrainz.harmony`）→ RimExodus Framework（`RimExodus.Framework`）→
 RimExodus — Seamless World（`RimExodus.SeamlessWorld`）→ 本包（`RimExodus.Borderless`）。
-**支持** 1.6 / 1.7。**构建标记** `build=backport-1.1.0`（见 `Player.log` 里 `[RimExodus.Borderless] build=` 一行）。
+**支持** 1.6 / 1.7。**构建标记** `build=backport-1.2.0`（见 `Player.log` 里 `[RimExodus.Borderless] build=` 一行）。
 
 **支持范围**：RimExodus 需开启「使用 REF 地图底层」(`frameworkBackendEnabled=true`) +「高兼容性原版邻图渲染」(`nativeNeighborRendering=true`)。这是本包唯一支持/验收的路径；RimExodus 的 legacy 后端只作回退，legacy 下出现的接缝/渲染问题不在支持范围（不保证、不修）。
 

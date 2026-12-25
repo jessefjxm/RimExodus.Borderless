@@ -24,6 +24,8 @@ RimExodus (Seamless World) lets pawns cross the edge of a map. Borderless makes 
 [img]https://images.steamusercontent.com/ugc/14314031422247739048/3388873D6291951C195567C1B459197C7216016F/[/img]
 • Safety and compatibility: walking to the map edge stops a pawn instead of sending them into a caravan; the far map is queued if needed, and you can walk on when ready. Cross-map melee fallbacks, special-tree generation and similar seam errors are blocked; technical fog reveals during generation no longer spam “discovered area” letters; the colonist bar hides empty map groups, including the empty map you are viewing. When a non-home current map loses its last friendly pawn, focus returns once to the nearest effective map. Old saves load, with legacy components safely caught; already-baked seam terrain is not recomputed, and runtime mirroring and seam backfill still apply.
 
+• Also in 1.2.0: glower light now carries across map seams (render-only; glow data, saves and gameplay untouched), and a world-map "Inspect why active" gizmo explains a non-dormant Charted Area on demand (no polling or alert). Updated for RimExodus 1.2.0 / REF 1.1.1.
+
 [b]PROMO VIDEO / DEMO[/b]
 Camera crossing seams and focus following in motion:
 [img]https://images.steamusercontent.com/ugc/17239184800415186528/3C64ABCCC5B7EFC5C87550345C91AD7958044617/[/img]
